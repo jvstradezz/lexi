@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f3f1ed">
+  <meta name="theme-color" content="#f4f4f4">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="description" content="Тренажёр английского: вспоминай слова, а не перечитывай их.">
@@ -17,16 +17,15 @@
   <a class="skip-link" href="#app">К основному содержимому</a>
   <div class="shell">
     <header>
-      <button class="brand" type="button" data-nav="home" aria-label="LEXI, список недель"><span class="mark" aria-hidden="true">L<span>.</span></span><strong aria-hidden="true">LEXI<span>.</span></strong></button>
-      <button class="avatar" type="button" data-nav="stats" aria-label="Прогресс и настройки">◷</button>
+      <button class="brand" type="button" data-nav="home" aria-label="LEXI, карточки"><span class="mark" aria-hidden="true">L<span>.</span></span><strong aria-hidden="true">LEXI<span>.</span></strong></button>
     </header>
     <main id="app" tabindex="-1">
       <noscript><p class="pane">Включи JavaScript для тренировки и сохранения карточек.</p></noscript>
     </main>
     <nav aria-label="Разделы">
-      <button type="button" data-nav="home"><span aria-hidden="true">⌂</span>Недели</button>
-      <button type="button" data-nav="decks"><span aria-hidden="true">▤</span>Карточки</button>
-      <button type="button" data-nav="stats"><span aria-hidden="true">◷</span>Прогресс</button>
+      <button type="button" data-nav="home" aria-current="page"><span aria-hidden="true"></span>Карточки</button>
+      <button type="button" data-nav="train"><span aria-hidden="true"></span>Тренировка</button>
+      <button type="button" data-nav="stats"><span aria-hidden="true"></span>Прогресс</button>
     </nav>
   </div>
   <div id="toast" role="status"></div>
