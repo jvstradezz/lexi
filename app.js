@@ -28,7 +28,8 @@ try{
   catch{corruptRaw=storedRaw;storageIssue='Повреждённые данные не перезаписываются. Скачай исходный файл или восстанови исправную копию.';}
  }
 }catch{storageIssue='Хранилище браузера недоступно. Скачивай копию, чтобы не потерять изменения.';}
-let screen='home', deckFilter='all', search='', session=null, toastTimer, editId=null, lastHome='';
+let screen='home', deckFilter='all', search='', session=null, browserSession=null, toastTimer, editId=null, lastHome='', importTarget='mine', importReturn='decks', importRevision=0;
+const NEW_DECK='__new__', IMPORT_MAX=160000;
 const dates=()=>Array.from({length:7},(_,i)=>plus(i-6));
 function toast(s){$('#toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',2900)}
 function persist(data=db,restore=false){
@@ -62,9 +63,24 @@ const head=(a,b,c)=>'<p class="eyebrow">'+a+'</p><h1>'+b+'</h1><p class="summary
 function week(){return '<div class="week" aria-label="Последние семь дней">'+dates().map((d,i)=>'<div class="'+(i===6?'today ':'')+(db.log.some(x=>x.day===local(d))?'hit':'')+'"><small>'+days[d.getDay()]+'</small><b>'+d.getDate()+'</b></div>').join('')+'</div>'}
 function details(c){return '<p class="trans">'+e(c.meaning)+'</p>'+(c.syn?'<p class="muted sub">Близкое слово: '+e(c.syn)+'</p>':'')+(c.example?'<p class="example" lang="en"><small lang="ru">В контексте</small>'+e(c.example)+'</p>':'');}
 function dailyWord(){let i=((dayIndex()%dailySeed.length)+dailySeed.length)%dailySeed.length;let [word,meaning,stress,syn,example,cloze]=dailySeed[i];return {word,meaning,stress,syn,example,cloze};}
+const deckName=id=>db.decks.find(d=>d.id===id)?.name;
+const wordForms=['слово','слова','слов'];
+const countWords=n=>n+' '+wordForms[n%100>=11&&n%100<=14?2:n%10===1?0:n%10>=2&&n%10<=4?1:2];
+const weekNumber=name=>Number(name.match(/(?:^|\s)(?:week\s*|недел[яи]\s*)(\d+)\b/i)?.[1]??-1);
+function weeklyDecks(){
+ const totals=new Map(db.decks.map(d=>[d.id,{size:0,due:0}]));
+ const now=Date.now();
+ for(const c of db.cards){const t=totals.get(c.deck);if(t){t.size++;if(c.memory&&Date.parse(c.memory.due)<=now)t.due++;}}
+ const ordered=[...db.decks].sort((a,b)=>weekNumber(b.name)-weekNumber(a.name));
+ return '<div class="week-decks">'+ordered.map(d=>{
+  const {size,due}=totals.get(d.id);
+  return '<button type="button" class="week-deck" data-act="selectdeck" data-id="'+e(d.id)+'"><span><strong class="week-deck-title">'+e(d.name)+'</strong><small>'+countWords(size)+'</small></span>'+(due?'<span class="week-deck-badge">'+due+' к повтору</span>':'')+'</button>';
+ }).join('')+'</div>';
+}
 function home(){const c=dailyWord(),tip=tips[dayIndex()%tips.length],queue=available(),old=queue.filter(x=>x.memory).length,exists=db.cards.some(x=>normalize(x.word)===normalize(c.word)),due=when(nextDue());
- return head(nice(new Date())+' · английский','Твои слова<br>на сегодня','Несколько минут сейчас, чтобы вспомнить завтра.')+week()+
- '<section class="pane launch"><div><strong>'+(queue.length?queue.length+' к тренировке':'На сегодня всё')+'</strong><small>'+(queue.length?old+' повторить · '+(queue.length-old)+' новых':due?'Следующее повторение: '+due:db.cards.some(x=>!x.memory)?'Можно изменить лимит новых слов в «Прогрессе».':'Добавь слово в колоду, чтобы начать.')+'</small></div>'+
+ return head(nice(new Date())+' · LEXI','Английский<br>по неделям','Выбери неделю и начни с её слов.')+
+ '<section class="week-section section" aria-labelledby="week-heading"><div class="row deck-toolbar"><h2 id="week-heading">Твои недели</h2>'+btn('import','+ Импорт','primary import-cta','data-new="true"')+'</div>'+weeklyDecks()+'</section>'+
+ '<section class="pane launch section"><div><strong>'+(queue.length?queue.length+' к тренировке':'На сегодня всё')+'</strong><small>'+(queue.length?'Все недели · '+old+' повторить · '+(queue.length-old)+' новых':due?'Следующее повторение: '+due:db.cards.some(x=>!x.memory)?'Можно изменить лимит новых слов в «Прогрессе».':'Добавь слово в колоду, чтобы начать.')+'</small></div>'+
  (queue.length?btn('start','Начать','primary'):db.cards.length?btn('homepractice','Свободная практика'):btn('opendecks','Открыть колоды','primary'))+
  (old&&old<queue.length?'<div class="session-actions">'+btn('homeonly','Только повторение')+'</div>':'')+'</section>'+
  '<article class="glass section"><div class="row"><span class="tag">✦ Слово дня</span>'+speakButton(c.word)+'</div><h2 class="word" lang="en">'+e(c.word)+'</h2><small>'+e(c.stress)+'</small>'+details(c)+'<div class="dock">'+(exists?btn('finddaily','Найти в колодах'):btn('daily','В мои слова','primary'))+'</div></article>'+
@@ -87,7 +103,7 @@ function finished(){
  '<div class="pane section stack session-finish">'+(session.practice?'<p>Свободная практика не меняет расписание.</p>':
  '<div class="pair"><div><p class="stat">'+session.recalled+'</p><small>Вспомнил без подсказки</small></div><div><p class="stat">'+session.newCount+'</p><small>Новых слов попробовал</small></div></div>'+
  '<p class="summary">'+(nowDue?'Уже пора повторить: '+nowDue+'.':due?'Следующее повторение: '+due+'.':'Новых повторений пока нет.')+'</p>')+
- '<div class="cluster">'+btn('gohome','На сегодня','primary')+(!session.practice&&session.misses.length?btn('missed','Потренировать ошибки'):'')+'</div></div>';
+ '<div class="cluster">'+btn('exit',session.deck==='all'?'К неделям':'К неделе','primary')+(!session.practice&&session.misses.length?btn('missed','Потренировать ошибки'):'')+'</div></div>';
 }
 function review(){
  if(!session)return home();const c=active();if(!c)return finished();
@@ -104,22 +120,111 @@ function review(){
 }
 function options(sel){return db.decks.map(x=>'<option value="'+e(x.id)+'" '+(x.id===sel?'selected':'')+'>'+e(x.name)+'</option>').join('')}
 const field=(name,title,value='',placeholder='',req=false)=>'<label class="field"><span>'+title+'</span><input name="'+name+'" value="'+e(value)+'" placeholder="'+e(placeholder)+'" maxlength="'+(name==='word'?100:260)+'" '+(req?'required':'')+'></label>';
-function decks(){return head('Твой словарь','Колоды','Добавляй слова или переноси список из Quizlet.')+'<div class="cluster section">'+btn('add','+ Слово','primary')+btn('adddeck','+ Колода')+btn('import','Импорт')+'</div><div class="pane section stack"><label class="field"><span>Колода</span><select id="deckFilter"><option value="all">Все колоды</option>'+options(deckFilter)+'</select></label><label class="field"><span>Режим тренировки</span><select id="mode">'+Object.entries(modes).map(([v,n])=>'<option value="'+v+'" '+(v==='translate'?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div class="cluster">'+btn('deckstart','По сроку','primary')+btn('deckonly','Только повторение')+btn('practice','Все слова')+'</div><small>«По сроку» включает новые слова. «Все слова» — практика без изменения интервалов.</small></div>'+
+function decks(){
+ const name=deckName(deckFilter),cards=db.cards.filter(c=>deckFilter==='all'||c.deck===deckFilter),scope=deckFilter==='all'?'Все недели':e(name);
+ return head(name?'Выбранная неделя':'Твой словарь',scope,countWords(cards.length)+' · просмотри карточки или начни тренировку.')+
+ '<div class="cluster section deck-toolbar">'+btn('gohome','К списку недель')+btn('import','+ Импорт','primary import-cta')+btn('add','+ Слово')+'</div>'+
+ '<div class="pane section stack"><label class="field"><span>Неделя</span><select id="deckFilter"><option value="all" '+(deckFilter==='all'?'selected':'')+'>Все недели</option>'+options(deckFilter)+'</select></label>'+
+ '<div class="cluster deck-actions">'+btn('cards','Карточки','pastel',cards.length?'':'disabled')+btn('deckstart','Тренировать','primary',cards.length?'':'disabled')+'</div>'+
+ '<label class="field"><span>Режим тренировки</span><select id="mode">'+Object.entries(modes).map(([v,n])=>'<option value="'+v+'" '+(v==='translate'?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div class="cluster">'+btn('deckonly','Только повторение', '',cards.length?'':'disabled')+btn('practice','Все слова', '',cards.length?'':'disabled')+'</div><small>«Карточки» — просмотр без оценки. «Тренировать» — интервальное повторение и новые слова. «Все слова» — тренировка без изменения расписания.</small></div>'+
  '<div class="section"><label class="field"><span>Поиск по словам</span><input id="search" value="'+e(search)+'" type="search" placeholder="Например, yield"></label><p class="muted sub" id="matches"></p><div class="list" id="matches-list"></div></div>'}
+function openCards(){
+ const items=db.cards.filter(c=>deckFilter==='all'||c.deck===deckFilter);
+ if(!items.length){toast('В этой неделе пока нет карточек');return;}
+ browserSession={deck:deckFilter,items,index:0,back:false};
+ route('browse');
+}
+function browse(){
+ const s=browserSession;if(!s)return decks();
+ const c=s.items[s.index],n=s.items.length,back=s.back,scope=deckName(s.deck)||'Все недели';
+ return '<div class="browse-shell"><div class="row deck-toolbar"><div><p class="eyebrow">'+e(scope)+'</p><h1 class="session-heading">Карточки</h1></div>'+btn('deckback','К неделе')+'</div>'+
+ '<div class="row browse-meta"><p class="browse-progress" id="browsePosition" aria-live="polite">'+(s.index+1)+' / '+n+'</p>'+speakButton(c.word)+'</div>'+
+ '<button type="button" class="glass browse-card'+(back?' is-flipped':'')+'" data-act="flip" data-browse-card data-side="'+(back?'back':'front')+'" aria-describedby="browseHint"><span class="browse-side"><span class="tag">'+(back?'Перевод':'Английский')+'</span>'+
+ (back?'<span class="word">'+e(c.meaning)+'</span>'+(c.syn?'<span class="muted sub">Близкое слово: '+e(c.syn)+'</span>':'')+(c.example?'<span class="example" lang="en">'+e(c.example)+'</span>':''):'<span class="word" lang="en">'+e(c.word)+'</span>'+(c.stress?'<small>'+e(c.stress)+'</small>':''))+
+ '</span><span class="browse-meta">'+(back?'Показать слово':'Показать перевод')+'</span></button>'+
+ '<div class="browse-controls cluster">'+btn('cardprev','Назад','',s.index===0?'disabled':'')+btn('cardnext','Дальше','primary',s.index===n-1?'disabled':'')+'</div>'+
+ '<p class="summary swipe-hint" id="browseHint">Коснись карточки для переворота. Листай свайпом или кнопками. Прогресс повторений не меняется.</p></div>';
+}
+function shiftBrowser(shift,focus=''){
+ const s=browserSession;if(!s||screen!=='browse')return false;
+ const next=s.index+shift;if(next<0||next>=s.items.length)return false;
+ s.index=next;s.back=false;draw();
+ if(focus){const target=app.querySelector('[data-act="'+focus+'"]:not([disabled])')||app.querySelector('[data-browse-card]');target?.focus({preventScroll:true});}
+ return true;
+}
 function showMatches(){let target=$('#matches-list');if(!target)return;const data=db.cards.filter(c=>(deckFilter==='all'||c.deck===deckFilter)&&(!search||[c.word,c.meaning,c.example].some(x=>x?.toLowerCase().includes(search.toLowerCase()))));$('#matches').textContent=data.length+' карточек';target.innerHTML=data.map(c=>'<div class="pane row"><div><strong lang="en">'+e(c.word)+'</strong><p class="muted wrap">'+e(c.meaning)+'</p><small>'+(!c.memory?'Новая':Date.parse(c.memory.due)<=Date.now()?'Пора повторить':'Повтор через '+delta(c.memory.due))+'</small></div>'+btn('edit','Править','','data-id="'+e(c.id)+'"')+'</div>').join('')||'<p class="pane">Ничего не нашлось.</p>'}
 function editor(){const c=db.cards.find(x=>x.id===editId)||{};return head('Твой словарь',editId?'Правка':'Новое слово','Перевод обязателен. Пример и ударение помогут вспомнить слово.')+'<form class="pane stack section" id="wordForm">'+field('word','Слово или фраза',c.word,'reliable',true)+field('meaning','Перевод',c.meaning,'надёжный',true)+'<label class="field"><span>Колода</span><select name="deck">'+options(c.deck||(deckFilter==='all'?'mine':deckFilter))+'</select></label>'+field('stress','Ударение или IPA',c.stress,'re-LI-a-ble')+field('syn','Синоним',c.syn,'dependable')+field('example','Пример',c.example,'She is a reliable friend.')+field('cloze','Отдельный пример с пропуском (необязательно)',c.cloze,'He needs a ___ partner.')+'<div class="cluster"><button type="submit" class="btn primary">Сохранить</button>'+btn('cancel','Отмена')+(editId?btn('remove','Удалить','danger'):'')+'</div></form>'}
 function addDeck(){return head('Твой словарь','Новая колода','Например, «Пары», «Квизы» или «Слова из сериала».')+'<form class="pane stack section" id="deckForm">'+field('name','Название','','Week 12',true)+'<div class="cluster"><button type="submit" class="btn primary">Создать</button>'+btn('cancel','Отмена')+'</div></form>'}
-function importer(){return head('Твой словарь','Импорт слов','Вставь текст из Quizlet или таблицы. Одна карточка на строку.')+'<form class="pane stack section" id="importForm"><label class="field"><span>Колода</span><select name="deck">'+options(deckFilter==='all'?'mine':deckFilter)+'</select></label><label class="field"><span>Разделитель между словом и переводом</span><select name="sep"><option value="auto">Авто: Tab, ; или запятая</option><option value="tab">Tab (Quizlet)</option><option value="semicolon">Точка с запятой</option><option value="comma">Запятая</option></select></label><label class="field"><span>Список слов</span><textarea name="words" maxlength="160000" placeholder="reliable&#9;надёжный&#10;yield&#9;давать результат" required></textarea></label><p><small>После перевода можно добавить через тот же разделитель ударение, синоним и пример. Дубликаты в той же колоде пропускаются.</small></p><div class="cluster"><button class="btn primary" type="submit">Добавить карточки</button>'+btn('cancel','Отмена')+'</div></form>'}
+function importer(){
+ const newWeek=importTarget===NEW_DECK;
+ return head('Твой словарь','Импорт недели','Вставь список из Quizlet или открой файл. Одна карточка на строку.')+
+ '<form class="pane stack section" id="importForm"><label class="field"><span>Куда добавить</span><select name="deck" id="importDeck"><option value="'+NEW_DECK+'" '+(newWeek?'selected':'')+'>Создать новую неделю</option>'+options(importTarget)+'</select></label>'+
+ '<div class="import-new" id="importNew" '+(newWeek?'':'hidden')+'><label class="field"><span>Название новой недели</span><input id="importDeckName" name="deckName" maxlength="120" placeholder="Week 12 · Humour" '+(newWeek?'required':'')+'></label></div>'+
+ '<label class="field"><span>Список слов</span><textarea name="words" id="importWords" maxlength="'+IMPORT_MAX+'" placeholder="reliable&#9;надёжный&#10;yield&#9;давать результат" required aria-describedby="importHelp importPreview"></textarea></label>'+
+ '<small id="importHelp">В Quizlet выбери разделитель Tab между термином и переводом. Загружаемый файл остаётся на устройстве.</small>'+
+ '<div class="cluster">'+btn('pickimport','Выбрать файл')+'<input class="hide" id="importFile" type="file" accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values,text/csv">'+
+ '<label class="field"><span>Разделитель</span><select name="sep" id="importSep"><option value="auto">Авто</option><option value="tab">Tab (Quizlet)</option><option value="semicolon">Точка с запятой</option><option value="comma">Запятая</option></select></label></div>'+
+ '<p class="import-preview" id="importPreview" aria-live="polite">Готово к импорту: 0. Вставь первую пару «слово — перевод».</p>'+
+ '<div class="cluster"><button class="btn primary" type="submit" id="importSubmit" disabled>Добавить карточки</button>'+btn('cancel','Отмена')+'</div></form>';
+}
+function startImport(preferNew=false){
+ importReturn=screen==='home'?'home':'decks';
+ importTarget=preferNew?NEW_DECK:deckName(deckFilter)?deckFilter:deckName('mine')?'mine':db.decks[0]?.id||NEW_DECK;
+ importRevision++;route('import');
+}
+function importRows(raw,choice,target){
+ const result={cards:[],skip:0,bad:0};
+ const known=new Set(target===NEW_DECK?[]:db.cards.filter(c=>c.deck===target).map(c=>normalize(c.word)));
+ let first=true;
+ for(const line of String(raw??'').slice(0,IMPORT_MAX).split(/\r\n|\n|\r/)){
+  if(!line.trim())continue;
+  const sep=choice==='tab'?'\t':choice==='semicolon'?';':choice==='comma'?',':autoSeparator(line);
+  const [word,meaning,stress='',syn='',example='']=parseLine(line,sep).map(clean);
+  if(first){
+   first=false;
+   if(/^(?:words?|terms?|слово|термин)$/i.test(word)&&/^(?:translation|definition|meaning|перевод|определение|значение)$/i.test(meaning))continue;
+  }
+  if(!word||!meaning||word.length>100||[meaning,stress,syn,example].some(x=>x.length>260)){result.bad++;continue;}
+  const key=normalize(word);if(!key){result.bad++;continue;}
+  if(known.has(key)){result.skip++;continue;}
+  known.add(key);result.cards.push({word,meaning,stress,syn,example,cloze:autoCloze(example,word),memory:null});
+ }
+ return result;
+}
+function autoSeparator(line){
+ let quote=false,first='';
+ for(let i=0;i<line.length;i++){
+  const c=line[i];
+  if(c==='"'){if(quote&&line[i+1]==='"')i++;else quote=!quote;continue;}
+  if(quote)continue;
+  if(c==='\t')return '\t';
+  if(!first&&(c===';'||c===','))first=c;
+ }
+ return first||',';
+}
+function validImportName(name){return name.length>0&&name.length<=120&&!db.decks.some(d=>normalize(d.name)===normalize(name));}
+function updateImportPreview(){
+ const target=$('#importDeck'),preview=$('#importPreview'),input=$('#importDeckName'),box=$('#importNew'),submit=$('#importSubmit');
+ if(!target||!preview||!input||!box||!submit)return;
+ const isNew=target.value===NEW_DECK;box.hidden=!isNew;input.required=isNew;input.disabled=!isNew;
+ const raw=$('#importWords')?.value||'',count=importRows(raw,$('#importSep')?.value,target.value);
+ const name=clean(input.value),nameIssue=isNew&&!validImportName(name);
+ const added='Готово к импорту: '+count.cards.length, notes=' · Дубли: '+count.skip+' · Некорректные: '+count.bad;
+ let msg=added+(raw.trim()?notes:'. Вставь первую пару «слово — перевод».');
+ if(isNew&&name&&nameIssue)msg+=' Название уже занято или слишком длинное.';
+ else if(isNew&&!name&&raw.trim())msg+=' Укажи название недели.';
+ preview.textContent=msg;submit.disabled=!count.cards.length||nameIssue;
+}
 function stats(){const count=d=>db.log.filter(x=>x.day===local(d)).length,ds=dates(),top=Math.max(1,...ds.map(count));return head('Твой темп','Прогресс','Учитываются только ответы с интервальным повторением.')+'<div class="pair section"><div class="pane"><p class="stat">'+streak()+'</p><small>Дней подряд</small></div><div class="pane"><p class="stat">'+seenToday().length+'</p><small>Ответов сегодня</small></div></div><div class="pane section"><h3>Последние 7 дней</h3><div class="chart">'+ds.map(d=>'<div><small>'+count(d)+'</small><div class="col" style="height:'+Math.max(5,60*count(d)/top)+'px"></div><small>'+days[d.getDay()]+'</small></div>').join('')+'</div></div>'+
  '<div class="pane settings section stack"><h3>Настройки</h3><label class="field"><span>Новых слов в день</span><select id="maxNew">'+[0,3,5,8,10,15,20].map(v=>'<option '+(db.maxNew===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field"><span>Целевая вероятность вспомнить</span><select id="retention">'+[.85,.9,.95].map(v=>'<option value="'+v+'" '+(db.retention===v?'selected':'')+'>'+Math.round(v*100)+'%</option>').join('')+'</select></label><small>90% по умолчанию. Выше цель — чаще повторения. Изменение действует при следующих ответах.</small><details><summary>Как это устроено</summary><p>FSRS подбирает дату следующего повторения по истории карточки. Вспоминай слово до ответа, затем оцени результат.</p><p><a href="https://doi.org/10.1126/science.1152408" target="_blank" rel="noopener">Исследование активного вспоминания</a> · <a href="https://open-spaced-repetition.github.io/ts-fsrs/guide/" target="_blank" rel="noopener">Документация FSRS</a></p></details><details><summary>Установить на iPhone</summary><p>Открой сайт в Safari. Нажми «Поделиться» → «На экран “Домой”» → «Добавить». Если пункт «Открывать как веб‑приложение» доступен, оставь его включённым.</p><p>Если уже начал учить в Safari, скачай копию, затем восстанови её в приложении: хранилища могут отличаться.</p></details><details><summary>Перенести слова и прогресс</summary><p>В старом LEXI открой «Прогресс» и нажми «Скачать копию». Открой эту версию и выбери «Восстановить» здесь. Подойдёт тот же JSON, повторно добавлять колоды не нужно.</p></details><p class="summary">Колоды и прогресс хранятся на этом устройстве, без аккаунта и синхронизации. Скачай резервную копию перед переносом или очисткой данных сайта.</p><div class="cluster">'+btn('backup','Скачать копию')+btn('restore','Восстановить')+(corruptRaw!==null?btn('backupraw','Скачать исходный файл'):'')+'</div><input class="hide" id="backupFile" type="file" accept=".json,application/json"></div>'}
 function draw(){
- const fn={home,decks,stats,review,editor,adddeck:addDeck,import:importer}[screen]||home;
+ const fn={home,decks,stats,review,browse,editor,adddeck:addDeck,import:importer}[screen]||home;
  app.innerHTML=(storageIssue?'<p class="pane storage-notice" role="status">'+e(storageIssue)+'</p>':'')+fn();
- document.querySelectorAll('nav button').forEach(b=>b.dataset.nav===(['editor','adddeck','import'].includes(screen)?'decks':screen)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
- if(screen==='decks')showMatches();if(screen==='home')lastHome=homeStamp();
+ document.querySelectorAll('nav button').forEach(b=>b.dataset.nav===(['editor','adddeck','import','browse','review'].includes(screen)?'decks':screen)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ if(screen==='decks')showMatches();if(screen==='home')lastHome=homeStamp();if(screen==='import')updateImportPreview();
 }
 function route(s){
- if(s!=='review')session=null;screen=s;draw();window.scrollTo(0,0);
+ if(s!=='review')session=null;if(s!=='browse')browserSession=null;screen=s;draw();window.scrollTo(0,0);
  const heading=app.querySelector('h1');if(heading){heading.setAttribute('tabindex','-1');heading.focus({preventScroll:true});}
 }
 function addCard(c){db.cards.push({id:uid(),memory:null,...c});return persist();}
@@ -131,21 +236,33 @@ function parseLine(line,sep){if(sep==='\t')return line.split(sep);const arr=[];l
 function backup(raw=false){let a=document.createElement('a');let url=URL.createObjectURL(new Blob([raw?corruptRaw:JSON.stringify(db,null,2)],{type:raw?'text/plain':'application/json'}));a.href=url;a.download='lexi-'+local()+(raw?'-source.txt':'.json');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function isBackup(x){
  const str=y=>typeof y==='string', date=v=>str(v)&&Number.isFinite(Date.parse(v)), id=v=>str(v)&&v.length>0&&v.length<=200;
- if(x?.version!==1||!Array.isArray(x.decks)||!x.decks.length||x.decks.length>=3000||!x.decks.every(d=>d&&id(d.id)&&d.id!=='all'&&str(d.name)&&d.name.trim()))return false;
+ if(x?.version!==1||!Array.isArray(x.decks)||!x.decks.length||x.decks.length>=3000||!x.decks.every(d=>d&&id(d.id)&&d.id!=='all'&&d.id!=='__new__'&&str(d.name)&&d.name.trim()))return false;
  const deckIds=new Set(x.decks.map(d=>d.id));
  return deckIds.size===x.decks.length&&Array.isArray(x.cards)&&x.cards.length<50000&&
  x.cards.every(c=>c&&id(c.id)&&str(c.word)&&c.word.trim()&&str(c.meaning)&&c.meaning.trim()&&deckIds.has(c.deck)&&['stress','syn','example','cloze'].every(k=>c[k]==null||str(c[k]))&&(c.memory===null||(date(c.memory?.due)&&date(c.memory?.last_review)&&[c.memory.stability,c.memory.difficulty,c.memory.scheduled_days,c.memory.reps,c.memory.lapses,c.memory.learning_steps].every(Number.isFinite)&&[1,2,3].includes(c.memory.state))))&&
  new Set(x.cards.map(c=>c.id)).size===x.cards.length&&Array.isArray(x.log)&&x.log.every(l=>l&&id(l.id)&&/^\d{4}-\d{2}-\d{2}$/.test(l.day)&&[1,2,3,4].includes(l.grade)&&typeof l.first==='boolean')&&[0,3,5,8,10,15,20].includes(x.maxNew)&&[.85,.9,.95].includes(x.retention);
 }
-document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]');if(nav){if(nav.dataset.nav==='decks'){search='';deckFilter='all'}route(nav.dataset.nav);return}const b=ev.target.closest('[data-act]');if(!b)return;const action=b.dataset.act;
+let swipe=null, ignoreFlipUntil=0;
+document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]');if(nav){if(nav.dataset.nav==='decks')search='';route(nav.dataset.nav);return}const b=ev.target.closest('[data-act]');if(!b)return;const action=b.dataset.act;
  if(action==='speak')return speak(b.dataset.word);
  if(action==='start')return start('all');
  if(action==='homeonly')return start('all','translate','only');
  if(action==='homepractice')return start('all','mix','practice');
  if(action==='opendecks'){search='';deckFilter='all';return route('decks');}
+ if(action==='selectdeck'&&deckName(b.dataset.id)){search='';deckFilter=b.dataset.id;return route('decks');}
+ if(action==='cards')return openCards();
+ if(action==='deckback'&&browserSession){deckFilter=browserSession.deck;return route('decks');}
+ if(action==='flip'&&browserSession){
+  if(Date.now()<ignoreFlipUntil&&ev.detail!==0)return;
+  browserSession.back=!browserSession.back;draw();app.querySelector('[data-browse-card]')?.focus({preventScroll:true});return;
+ }
+ if(action==='cardprev'||action==='cardnext')return shiftBrowser(action==='cardprev'?-1:1,action);
  if(action==='deckstart'||action==='deckonly'||action==='practice')return start(deckFilter,$('#mode').value,action==='practice'?'practice':action==='deckonly'?'only':'scheduled');
  if(action==='gohome')return route('home');
- if(action==='exit')return route('home');
+ if(action==='exit'){
+  if(session?.deck&&session.deck!=='all'){deckFilter=session.deck;return route('decks');}
+  return route('home');
+ }
  if(action==='missed'&&session)return start(session.deck,'translate','practice',session.misses);
  if(action==='learn'){
   const c=active();if(!previewNeeded(c))return;
@@ -154,8 +271,10 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
  if(action==='finddaily'){deckFilter='all';search=dailyWord().word;return route('decks')}
  if(action==='daily'){const into=db.decks.some(d=>d.id==='mine')?'mine':db.decks[0].id;const ok=addCard({...dailyWord(),deck:into});draw();if(ok)return toast('Добавлено в колоду');return;}
  if(action==='add'||action==='edit'){editId=action==='edit'?b.dataset.id:null;return route('editor')}
- if(action==='cancel')return route('decks');
- if(action==='adddeck'||action==='import')return route(action);
+ if(action==='cancel')return route(screen==='import'?importReturn:'decks');
+ if(action==='import'||action==='importnew')return startImport(action==='importnew'||b.dataset.new==='true');
+ if(action==='pickimport')return $('#importFile')?.click();
+ if(action==='adddeck')return route(action);
  if(action==='remove'){if(!confirm('Удалить эту карточку?'))return;db.cards=db.cards.filter(c=>c.id!==editId);const ok=persist();route('decks');if(ok)return toast('Карточка удалена');return;}
  if(action==='rate'||action==='next'){
   if(!session?.show)return;const c=active();if(!c)return;
@@ -173,6 +292,22 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
  if(action==='backupraw'&&corruptRaw!==null)return backup(true);
  if(action==='restore')return $('#backupFile').click();
 });
+document.addEventListener('pointerdown',ev=>{
+ if(screen!=='browse'||!ev.target.closest('[data-browse-card]')||ev.isPrimary===false||ev.button!==0)return;
+ swipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY};
+});
+document.addEventListener('pointercancel',ev=>{if(swipe?.id===ev.pointerId)swipe=null;});
+document.addEventListener('pointerup',ev=>{
+ if(!swipe||swipe.id!==ev.pointerId)return;
+ const point=swipe;swipe=null;if(screen!=='browse')return;
+ const dx=ev.clientX-point.x,dy=ev.clientY-point.y;
+ if(Math.abs(dx)<42||Math.abs(dx)<1.5*Math.abs(dy))return;
+ ignoreFlipUntil=Date.now()+320;shiftBrowser(dx<0?1:-1);
+});
+document.addEventListener('keydown',ev=>{
+ if(screen!=='browse'||ev.altKey||ev.ctrlKey||ev.metaKey||!['ArrowLeft','ArrowRight'].includes(ev.key))return;
+ if(shiftBrowser(ev.key==='ArrowLeft'?-1:1,'flip'))ev.preventDefault();
+});
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,fd=new FormData(f);
  if(f.id==='answerForm'){if(!session||previewNeeded(active()))return;session.typed=$('#typed')?.value.trim()||'';session.show=true;draw();$('#recall-answer')?.focus();return;}
  if(f.id==='wordForm'){
@@ -185,15 +320,39 @@ document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,fd
   search='';deckFilter=c.deck;route('decks');if(ok)return toast('Слово сохранено');return;
  }
  if(f.id==='deckForm'){let name=clean(fd.get('name'));if(!name)return toast('Укажи название');if(db.decks.some(d=>normalize(d.name)===normalize(name)))return toast('Колода уже есть');deckFilter=uid();db.decks.push({id:deckFilter,name});const ok=persist();search='';route('decks');if(ok)return toast('Колода создана');return;}
- if(f.id==='importForm'){let d=fd.get('deck'),choice=fd.get('sep'),good=0,skip=0,bad=0;
- for(const l of String(fd.get('words')).split(/\r?\n/)){if(!l.trim())continue;const sep=choice==='tab'?'\t':choice==='semicolon'?';':choice==='comma'?',':l.includes('\t')?'\t':l.includes(';')?';':',';
- const [word,meaning,stress='',syn='',example='']=parseLine(l,sep).map(clean);if(!word||!meaning||word.length>100||[meaning,stress,syn,example].some(x=>x.length>260)){bad++;continue;}if(duplicate(word,d)){skip++;continue;}db.cards.push({id:uid(),deck:d,word,meaning,stress,syn,example,cloze:autoCloze(example,word),memory:null});good++;}
- const ok=!good||persist();search='';deckFilter=d;route('decks');if(ok)return toast('Добавлено: '+good+' · Дубли: '+skip+' · Некорректные: '+bad);return;}
+ if(f.id==='importForm'){
+  let d=fd.get('deck'),name=clean(fd.get('deckName')),raw=String(fd.get('words')??''),newWeek=d===NEW_DECK;
+  if(!newWeek&&!deckName(d))return toast('Выбери неделю для импорта');
+  if(raw.length>IMPORT_MAX)return toast('Список слишком длинный. Раздели его на части.');
+  const {cards,skip,bad}=importRows(raw,fd.get('sep'),d),good=cards.length;
+  if(!good)return toast('Нет новых карточек · Дубли: '+skip+' · Некорректные: '+bad);
+  if(newWeek&&!validImportName(name))return toast(name?'Выбери другое название недели':'Укажи название недели');
+  if(newWeek){d=uid();db.decks.push({id:d,name});}
+  db.cards.push(...cards.map(c=>({id:uid(),deck:d,...c})));
+  const ok=persist();search='';deckFilter=d;route('decks');
+  if(ok)return toast('Добавлено: '+good+' · Дубли: '+skip+' · Некорректные: '+bad);return;
+ }
 });
-document.addEventListener('input',ev=>{if(ev.target.id==='search'){search=ev.target.value;showMatches();}});
+document.addEventListener('input',ev=>{
+ if(ev.target.id==='search'){search=ev.target.value;showMatches();}
+ if(['importWords','importDeckName'].includes(ev.target.id))updateImportPreview();
+});
 document.addEventListener('change',async ev=>{
  const x=ev.target;
- if(x.id==='deckFilter'){deckFilter=x.value;showMatches();}
+ if(x.id==='deckFilter'){
+  deckFilter=x.value;draw();$('#deckFilter')?.focus({preventScroll:true});
+ }
+ if(x.id==='importDeck'||x.id==='importSep')updateImportPreview();
+ if(x.id==='importFile'&&x.files?.[0]){
+  const revision=++importRevision;
+  try{
+   const file=x.files[0];if(file.size>700000||!/\.(txt|tsv|csv)$/i.test(file.name))throw Error();
+   const raw=await file.text();if(raw.length>IMPORT_MAX||raw.includes('\u0000'))throw Error();
+   if(revision!==importRevision||screen!=='import')return;
+   const target=$('#importWords');if(!target)return;
+   target.value=raw;updateImportPreview();target.focus();
+  }catch{if(revision===importRevision&&screen==='import')toast('Выбери текстовый файл .txt, .tsv или .csv до 160 000 знаков.');}finally{x.value='';}
+ }
  if(x.id==='maxNew'||x.id==='retention'){
   const v=Number(x.value);if(x.id==='maxNew')db.maxNew=v;else db.retention=v;
   if(persist())toast(x.id==='maxNew'?'Лимит сохранён':'Цель сохранена');else draw();

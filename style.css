@@ -191,7 +191,18 @@ nav button[data-nav="stats"]{--icon:url("data:image/svg+xml,%3Csvg xmlns%3D%22ht
 /* Training controls added by the product pass. */
 .session-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;min-width:0}
 .session-actions .btn{min-height:44px}
-.session-actions .skip-link,.skip-link{font:inherit;font-size:.81rem;min-height:44px;display:inline-flex;align-items:center;text-align:left;justify-content:center;text-underline-offset:3px}
+/* Remains the first keyboard stop without taking layout space. */
+.skip-link {
+  position:fixed; z-index:20; top:max(8px,env(safe-area-inset-top,0px));
+  left:max(12px,env(safe-area-inset-left,0px)); width:1px; height:1px;
+  padding:0; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap;
+}
+.skip-link:focus {
+  display:inline-flex; width:auto; height:auto; min-width:44px; min-height:44px;
+  align-items:center; justify-content:center; padding:9px 14px; clip:auto; clip-path:none;
+  white-space:normal; overflow:visible; color:#271d19; background:#fff0c8;
+  border-radius:12px; box-shadow:0 6px 21px #10090c77;
+}
 .session-heading{font-size:clamp(1.4rem,5vw,2.1rem);margin-bottom:0;line-height:1.12;letter-spacing:-.043em}
 .session-finish .stat{font-variant-numeric:tabular-nums}
 .rating-help{font-size:.875rem;line-height:1.4;color:#efdfd2}
@@ -200,4 +211,137 @@ nav button svg{width:19px;height:19px;flex:none}
  .launch:has(.session-actions){grid-template-columns:1fr}
  .launch .session-actions{justify-content:flex-start}
  .launch .session-actions .primary{flex:1}
+}
+
+/* Weekly vocabulary • the source, collection and current action stay visible. */
+.week-section{display:grid;gap:12px;min-width:0}
+.week-section + .week-section{margin-top:22px}
+.week-section > :is(h2,h3){margin:0 0 2px}
+.week-section > .row {flex-wrap:wrap}
+.week-decks{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));
+  gap:8px;list-style:none;padding:0;margin:0;
+}
+.week-decks > *{min-width:0}
+.week-deck{
+  position:relative;display:flex;align-items:center;justify-content:space-between;text-align:left;
+  min-height:64px;width:100%;min-width:0;padding:13px 15px;gap:7px 12px;border:1px solid var(--line);border-radius:17px;
+  background:linear-gradient(135deg,#59443d60,#382e2a76),#2c221f;color:var(--fg);
+  box-shadow:inset 0 1px 0 #fff1d711;line-height:1.28;
+}
+.week-deck:not(:disabled)::after{
+  content:"";width:6px;height:6px;margin-left:1px;flex-shrink:0;
+  border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);opacity:.73;
+}
+.week-deck>*{min-width:0}
+.week-deck-title{display:block;color:inherit;font-size:1.03rem;font-weight:660;letter-spacing:-.026em;overflow-wrap:anywhere}
+.week-deck small{display:block;margin-top:3px;color:var(--muted);font-weight:500;overflow-wrap:anywhere}
+.week-deck-badge{
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:4px 8px;max-width:50%;border:1px solid #ffe5c746;
+  border-radius:999px;background:#ffe9ca11;color:#ffe4b9;font-size:.78rem;font-weight:650;line-height:1.2;
+}
+.week-deck:is([aria-current]:not([aria-current=false]),[aria-selected=true],[aria-pressed=true],.is-active,.active){
+  color:#31231c;background:linear-gradient(145deg,#ffedcc,#f1d0aa);border-color:#ffe9bd;box-shadow:inset 0 1px 0 #fff7da;
+}
+.week-deck:is([aria-current]:not([aria-current=false]),[aria-selected=true],[aria-pressed=true],.is-active,.active) small{color:#5d4435}
+.week-deck:is([aria-current]:not([aria-current=false]),[aria-selected=true],[aria-pressed=true],.is-active,.active) .week-deck-badge{color:#4b3329;background:#58332213;border-color:#78503953}
+
+.deck-toolbar,.deck-actions{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px;min-width:0;
+}
+.deck-toolbar>.btn,.deck-actions>.btn{flex:1 1 auto}
+.deck-toolbar [data-act=import],.import-cta{
+  border-color:#ffe8b5;background:linear-gradient(150deg,#fff1ce,#f3d09e);color:#271d19;font-weight:730;
+  box-shadow:inset 0 1px 0 #fff9e198,0 6px 16px #2114123b;
+}
+.deck-toolbar [data-act=import]::before,.import-cta::before{
+  content:"";width:17px;height:17px;flex:none;margin-right:7px;background:currentColor;
+  -webkit-mask:var(--import-icon) center/contain no-repeat;mask:var(--import-icon) center/contain no-repeat;
+}
+:root{--import-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'/%3E%3C/svg%3E")}
+.deck-actions .primary{flex:1 1 155px}
+.deck-actions .btn[aria-pressed=true]{
+  background:#ffedc7;color:#33251f;border-color:#ffedc7;
+}
+.import-preview,.empty-state{
+  border:1px solid #f4dbc13d;background:#382b26;border-radius:16px;padding:13px 14px;color:#faecdf;line-height:1.45;
+}
+.import-preview:not(:empty){display:block}
+.import-preview:empty{display:none}
+.import-preview small,.empty-state small{color:#ddc8b7}
+.import-new[hidden],[hidden]{display:none!important}
+.import-new:not([hidden]){display:grid;gap:5px}
+.import-preview :is(ul,ol){padding-left:20px;margin-block:7px 0}
+.empty-state{display:grid;justify-items:start;gap:8px;margin-block:10px 0;border-style:dashed}
+.empty-state .btn{width:auto}
+.storage-notice{margin-bottom:14px;border-color:#ffd5ab6a;color:#ffefe0}
+
+.browse-shell{display:grid;gap:11px;min-width:0}
+.browse-meta,.browse-progress{color:var(--muted);font-size:.875rem;font-variant-numeric:tabular-nums;line-height:1.3}
+.browse-meta,.browse-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.browse-card{
+  display:flex;flex-direction:column;justify-content:center;align-items:stretch;text-align:left;
+  width:100%;min-width:0;min-height:clamp(235px,40vh,350px);
+  border-radius:25px;padding:clamp(17px,5.3vw,32px);border:1px solid #ffebce57;
+  background:linear-gradient(137deg,#76594c,#5a4540 55%,#5b5147);
+  box-shadow:inset 0 1px #fff3d765,0 12px 25px -13px #130e10d9;
+  touch-action:pan-y;
+}
+.browse-card:has(.glass){padding:0}
+.browse-card:is([data-side=back],[aria-pressed=true],.is-flipped){
+  background:linear-gradient(136deg,#66514a,#534540 53%,#536259);border-color:#e7e7c674;
+}
+.browse-card::before{opacity:.41}
+.browse-card .word{font-size:clamp(1.95rem,9vw,4rem);line-height:1.08;margin-block:11px 5px}
+.browse-card .trans{font-size:clamp(1.5rem,6.6vw,2.4rem);line-height:1.16;font-weight:650;margin-top:10px}
+.browse-card .example{font-size:1rem}
+.browse-card .tag{align-self:flex-start}
+.browse-side{position:relative;min-width:0;overflow-wrap:anywhere}
+.browse-controls{flex-wrap:wrap}
+.browse-controls>.btn{flex:1 1 calc(33% - 8px);min-height:46px;white-space:normal}
+.browse-controls>small,.swipe-hint{flex:1 0 100%;text-align:center;color:#ddc8b7;margin-top:3px;font-size:.83rem}
+@keyframes lexi-side-in{from{opacity:.68;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:no-preference){
+ .browse-side,.import-new:not([hidden]){animation:lexi-side-in .15s ease-out both}
+}
+@media(pointer:coarse){
+ nav button{min-height:52px}
+}
+@media(max-width:570px){
+  header{margin-bottom:18px}
+  h1{font-size:clamp(2.15rem,9.3vw,3.54rem);margin-bottom:8px;line-height:1.02}
+  .summary{line-height:1.43}
+  .week{margin-top:16px;margin-bottom:12px}
+  .week>div{min-height:49px;border-radius:17px}
+  .week b{font-size:1.01rem}
+  .glass::before{background-size:clamp(146px,45vw,255px) auto;background-position:right -34px top -36px;opacity:.5}
+  .glass>.word{margin-top:22px}
+  .week-decks{grid-template-columns:minmax(0,1fr)}
+  .deck-toolbar [data-act=import],.deck-toolbar .import-cta{flex:1 0 100%;order:-1}
+}
+@media(max-width:359px){
+  nav{width:calc(100% - 22px);gap:3px}
+  .browse-controls>.btn{flex-basis:auto}
+  .week-deck{padding-inline:11px}
+}
+
+/* Keep weekly heading and import together; let long titles wrap inside their card. */
+.week-section .deck-toolbar{justify-content:space-between}
+.week-section .deck-toolbar>h2{flex:1 1 125px;min-width:0}
+.week-section .deck-toolbar>.import-cta{flex:none;order:0}
+.week-deck>span:first-child{margin-inline-end:auto}
+.browse-card{justify-content:space-between;gap:12px}
+.browse-side{display:grid;align-content:center;justify-items:start;flex:1;gap:5px}
+.browse-side .word,.browse-side .example,.browse-side .muted{display:block;max-width:100%}
+.browse-card>.browse-meta{
+  padding-top:11px;border-top:1px solid #fff3dc3d;color:#fff4e8;font-weight:625;
+}
+.browse-card>.browse-meta::after{
+  content:"↺";width:20px;text-align:center;color:#ffdda9;font-size:1.04rem;line-height:1;
+}
+.browse-controls>.btn{flex-basis:calc(50% - 8px)}
+.field :is(input,textarea,select){scroll-margin-bottom:70px}
+@media(max-width:570px) and (hover:none) {
+  /* Do not lay the global dock on top of a phone's edit/keyboard controls. */
+  body:has(.field :is(input:not([type=file]),textarea):focus) nav{visibility:hidden}
 }
