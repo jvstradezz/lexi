@@ -3,6 +3,9 @@ import {buildTrainingQuestions,hasSynonym,matchesTrainingAnswer} from './trainin
 import seed, {dailySeed} from './words.js';
 const $=s=>document.querySelector(s), app=$('#app');
 const KEY='lexi-local-v1', DAY=86400000, labels=['','Не вспомнил','С трудом','Вспомнил','Легко'];
+const cardGrades=[
+ [1,'Не вспомнил'],[1,'Только с подсказкой'],[2,'Вспомнил с трудом'],[3,'Вспомнил'],[4,'Легко']
+];
 const modes={mix:'Смешанный',translate:'По переводу',cloze:'По контексту',recognize:'Английский → русский'};
 const days=['вс','пн','вт','ср','чт','пт','сб'];
 const uid=()=>crypto.randomUUID?.()||Math.random().toString(36).slice(2);
@@ -30,22 +33,32 @@ const trainModes={
 const NEW_DECK='__new__', IMPORT_MAX=160000;
 const dates=()=>Array.from({length:7},(_,i)=>plus(i-6));
 function toast(s){$('#toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',2900)}
-function persist(data=db,restore=false){
- if(corruptRaw!==null&&!restore){toast('Изменения только в памяти. Скачай копию в «Прогрессе».');return false;}
+function persist(data=db,restore=false,announce=true){
+ if(corruptRaw!==null&&!restore){if(announce)toast('Изменения только в памяти. Скачай копию в «Прогрессе».');return false;}
  try{
   if(localStorage.getItem(KEY)!==storedRaw&&!restore){
    storageIssue='Хранилище обновилось в другой вкладке. Скачай копию этой сессии, затем обнови страницу.';
-   toast('Изменения только в памяти. Скачай копию в «Прогрессе».');return false;
+   if(announce)toast('Изменения только в памяти. Скачай копию в «Прогрессе».');return false;
   }
   const raw=JSON.stringify(data);localStorage.setItem(KEY,raw);storedRaw=raw;corruptRaw=null;storageIssue='';return true;
  }catch{
   storageIssue='Не удалось сохранить данные на устройстве. Скачай копию перед выходом.';
-  toast(restore?'Копия не восстановлена: хранилище недоступно.':'Изменения только в памяти. Скачай копию в «Прогрессе».');
+  if(announce)toast(restore?'Копия не восстановлена: хранилище недоступно.':'Изменения только в памяти. Скачай копию в «Прогрессе».');
   return false;
  }
 }
 const scheduler=()=>fsrs(generatorParameters({request_retention:db.retention,learning_steps:['1m','10m'],relearning_steps:['10m'],enable_fuzz:false}));
 function memory(c,now){let m=c.memory;if(!m)return createEmptyCard(now);return {...m,due:new Date(m.due),last_review:m.last_review?new Date(m.last_review):undefined};}
+function recordReview(card,grade,now=new Date()){
+ const previous=card.memory;
+ const next=scheduler().next(memory(card,now),now,grade).card;
+ card.memory=next;
+ db.log.push({id:card.id,day:local(now),grade,first:!previous});
+ if(persist(db,false,false))return true;
+ card.memory=previous;
+ db.log.pop();
+ return false;
+}
 const seenToday=()=>db.log.filter(x=>x.day===local());
 const newRemaining=()=>Math.max(0,db.maxNew-seenToday().filter(x=>x.first).length);
 const available=(d='all',now=Date.now(),reviewOnly=false)=>{const list=db.cards.filter(c=>d==='all'||d===c.deck);return [...list.filter(c=>c.memory&&Date.parse(c.memory.due)<=now).sort((a,b)=>Date.parse(a.memory.due)-Date.parse(b.memory.due)),...(reviewOnly?[]:list.filter(c=>!c.memory).slice(0,newRemaining()))];};
@@ -75,9 +88,10 @@ function weeklyDecks(){
 const cardsFor=deck=>db.cards.filter(c=>deck==='all'||c.deck===deck);
 const scopeText=deck=>deckName(deck)||'Все недели';
 function home(){
- const c=dailyWord(),exists=db.cards.some(x=>normalize(x.word)===normalize(c.word));
+ const c=dailyWord(),exists=db.cards.some(x=>normalize(x.word)===normalize(c.word)),due=available('all',Date.now(),true).length;
  return head('LEXI','Карточки','Листай слова выбранной недели или всей колоды.')+
- '<section class="pane launch section card-launch"><div><strong>Все недели</strong><small>'+countWords(db.cards.length)+'</small></div>'+btn('cards','Все карточки','primary',db.cards.length?'data-scope="all"':'disabled')+'</section>'+
+ '<section class="pane launch section card-launch"><div><strong>Все недели</strong><small>'+countWords(db.cards.length)+'</small></div>'+btn('cards','Все карточки','primary',db.cards.length?'data-scope="all"':'disabled')+
+ (due?btn('cardsdue','К повтору: '+due,'card-due-cta'):'')+'</section>'+
  '<section class="week-section section" aria-labelledby="week-heading"><div class="row deck-toolbar"><h2 id="week-heading">Твои недели</h2>'+btn('import','+ Импорт','primary import-cta','data-new="true"')+'</div>'+weeklyDecks()+
  '<div class="cluster card-tools">'+btn('opendecks','Список и правка')+btn('add','+ Слово')+'</div></section>'+
  '<article class="glass section"><div class="row"><span class="tag">✦ Слово дня</span>'+speakButton(c.word)+'</div><h2 class="word" lang="en">'+e(c.word)+'</h2><small>'+e(c.stress)+'</small>'+details(c)+'<div class="dock">'+(exists?btn('finddaily','Найти в колодах'):btn('daily','В мои слова','primary'))+'</div></article>';
@@ -86,7 +100,7 @@ function start(id,mode='translate',kind='scheduled',subset){
  const exam=kind==='exam',practice=kind==='practice'||exam,only=kind==='only';
  const items=practice?db.cards.filter(c=>(id==='all'||c.deck===id)&&(!subset||subset.includes(c.id))):available(id,Date.now(),only);
  if(!items.length){toast(only?'Сейчас нет слов на повторение':'Здесь пока нет карточек для тренировки');return;}
- session={deck:id,queue:items.map(c=>c.id),total:items.length,done:0,show:false,typed:'',mode,exam,practice,only,misses:[],recalled:0,newCount:0,unsaved:false};
+ session={deck:id,queue:items.map(c=>c.id),total:items.length,done:0,show:false,typed:'',mode,exam,practice,only,misses:[],recalled:0,newCount:0};
  route('review');
 }
 const active=()=>session&&db.cards.find(c=>c.id===session.queue[0]);
@@ -95,7 +109,7 @@ const delta=(due,t=Date.now())=>{let m=Math.max(1,Math.round((new Date(due).getT
 const normalize=s=>s.toLowerCase().trim().replace(/[’‘]/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ');
 function finished(){
  const due=when(nextDue(session.deck)), nowDue=available(session.deck,Date.now(),true).length;
- return head('Тренировка окончена','Готово','Пройдено карточек: '+session.done+(session.practice?' · интервалы не изменились':session.unsaved&&storageIssue?' · часть ответов только в памяти':' · интервалы обновлены'))+
+ return head('Тренировка окончена','Готово','Пройдено карточек: '+session.done+(session.practice?' · интервалы не изменились':' · интервалы обновлены'))+
  '<div class="pane section stack session-finish">'+(session.practice?'<p>'+(session.exam?'Ты прошёл все слова из всех недель. Расписание FSRS не изменилось.':'Свободная практика не меняет расписание.')+'</p>':
  '<div class="pair"><div><p class="stat">'+session.recalled+'</p><small>Вспомнил без подсказки</small></div><div><p class="stat">'+session.newCount+'</p><small>Новых слов попробовал</small></div></div>'+
  '<p class="summary">'+(nowDue?'Уже пора повторить: '+nowDue+'.':due?'Следующее повторение: '+due+'.':'Новых повторений пока нет.')+'</p>')+
@@ -211,20 +225,54 @@ function retryQuiz(){
  quizSession={deck:s.deck,mode:s.mode,direction:s.direction,questions,index:0,correct:0,misses:[],status:null};
  route('quiz');
 }
-function openCards(){
- const items=db.cards.filter(c=>deckFilter==='all'||c.deck===deckFilter);
- if(!items.length){toast('В этой неделе пока нет карточек');return;}
- browserSession={deck:deckFilter,items,index:0,back:false};
+function openCards(dueOnly=false){
+ const deck=dueOnly?'all':deckFilter;
+ const items=dueOnly?available('all',Date.now(),true):cardsFor(deck);
+ if(!items.length){toast(dueOnly?'Сейчас нет слов к повтору':'В этой неделе пока нет карточек');return;}
+ browserSession={deck,dueOnly,items,index:0,back:false,rated:new Map(),ratingError:null};
  route('browse');
 }
 function browse(){
  const s=browserSession;if(!s)return decks();
- const c=s.items[s.index],n=s.items.length,back=s.back,scope=deckName(s.deck)||'Все недели';
+ const c=s.items[s.index],n=s.items.length,back=s.back,scope=s.dueOnly?'К повтору':scopeText(s.deck);
  return '<div class="browse-shell"><div class="row deck-toolbar"><div><p class="eyebrow">'+e(scope)+'</p><h1 class="session-heading">Карточки</h1></div>'+btn('deckback','К карточкам')+'</div>'+
  '<div class="row browse-meta"><p class="browse-progress" id="browsePosition" aria-live="polite">'+(s.index+1)+' / '+n+'</p>'+speakButton(c.word)+'</div>'+
  '<button type="button" class="browse-card flip-card'+(back?' is-flipped':'')+'" data-act="flip" data-browse-card data-side="'+(back?'back':'front')+'" aria-describedby="browseHint">'+flipFaces(browseFace(c,false),back?browseFace(c,true):'',back,true)+'</button>'+
+ '<section class="pane card-rate" id="cardRating" aria-label="Оценка запоминания" aria-live="polite" '+(back?'':'hidden')+'>'+(back?ratingContent(s,c):'')+'</section>'+
  '<div class="browse-controls cluster">'+btn('cardprev','Назад','',s.index===0?'disabled':'')+btn('cardnext','Дальше','primary',s.index===n-1?'disabled':'')+'</div>'+
- '<p class="summary swipe-hint" id="browseHint">Коснись карточки для переворота. Листай свайпом или кнопками. Прогресс повторений не меняется.</p></div>';
+ '<p class="summary swipe-hint" id="browseHint">Коснись карточки для переворота. Листай свайпом или кнопками. Только оценка звёздами меняет расписание.</p></div>';
+}
+const dueAt=c=>c.memory?new Date(c.memory.due).getTime():0;
+const canRate=c=>!c.memory||dueAt(c)<=Date.now();
+function ratingContent(s,c){
+ const given=s.rated.get(c.id);
+ if(!canRate(c)){
+  const saved=given?'Сохранено · '+given+'/5':'Ещё не пора повторять';
+  return '<p class="card-rate-heading" id="cardRatingStatus" tabindex="-1">'+saved+'</p><p class="card-rate-note">Следующее повторение: '+e(when(dueAt(c)))+'</p>';
+ }
+ return '<p class="card-rate-heading" id="cardRatingStatus" tabindex="-1">Как вспомнил?</p>'+
+ '<div class="card-stars" role="group" aria-label="Оценка от одной до пяти звёзд">'+cardGrades.map(([,label],i)=>{
+  const n=i+1,text=n+' из 5: '+label;
+  return btn('cardrate','<span class="card-star-icon" aria-hidden="true">★</span><span class="card-star-number" aria-hidden="true">'+n+'</span>','card-star','data-stars="'+n+'" data-card-id="'+e(c.id)+'" aria-label="'+e(text)+'" title="'+e(text)+'"');
+ }).join('')+'</div>'+
+ '<p class="card-rate-scale"><small>1 — не вспомнил</small><small>5 — легко</small></p>'+
+ (s.ratingError===c.id?'<p class="card-rate-note" role="status">Оценка не сохранена. Можно попробовать ещё раз.</p>':'');
+}
+function updateCardRating(s,c,focus=false,redrawIfMissing=true){
+ const pane=app.querySelector('#cardRating');
+ if(!pane){if(redrawIfMissing)draw();}
+ else{pane.hidden=!s.back;pane.innerHTML=s.back?ratingContent(s,c):'';}
+ if(focus)app.querySelector('#cardRatingStatus')?.focus({preventScroll:true});
+}
+function rateCard(stars,id){
+ const s=browserSession,c=s?.items[s.index],level=cardGrades[stars-1];
+ if(screen!=='browse'||!s?.back||!c||(id&&id!==c.id)||!Number.isInteger(stars)||!level||!canRate(c))return;
+ if(!recordReview(c,level[0])){
+  s.ratingError=c.id;updateCardRating(s,c);
+  app.querySelector('[data-act="cardrate"][data-stars="'+stars+'"]')?.focus({preventScroll:true});
+  toast('Не удалось сохранить оценку. Расписание не изменилось.');return;
+ }
+ s.ratingError=null;s.rated.set(c.id,stars);updateCardRating(s,c,true);
 }
 function browseFace(c,back){
  return '<span class="browse-side"><span class="tag">'+(back?'Перевод':'Английский')+'</span>'+
@@ -340,6 +388,7 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
  if(action==='opendecks'){search='';return route('decks');}
  if(action==='selectdeck'&&deckName(b.dataset.id)){search='';deckFilter=b.dataset.id;return openCards();}
  if(action==='cards'){if(screen==='home'||b.dataset.scope==='all')deckFilter='all';return openCards();}
+ if(action==='cardsdue')return openCards(true);
  if(action==='deckback'&&browserSession){deckFilter=browserSession.deck;return route('home');}
  if(action==='trainmode'&&Object.hasOwn(trainModes,b.dataset.mode)){training.mode=b.dataset.mode;draw();app.querySelector('[data-mode="'+training.mode+'"]')?.focus({preventScroll:true});return;}
  if(action==='trainstart')return openTraining();
@@ -354,9 +403,11 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
   if(Date.now()<ignoreFlipUntil&&ev.detail!==0)return;
   const c=browserSession.items[browserSession.index],back=!browserSession.back;browserSession.back=back;
   const stage=app.querySelector('[data-browse-card]');
-  if(!turnFlip(stage,back,browseFace(c,true)))draw();
+  if(turnFlip(stage,back,browseFace(c,true)))updateCardRating(browserSession,c,false,false);
+  else draw();
   return;
  }
+ if(action==='cardrate')return rateCard(Number(b.dataset.stars),b.dataset.cardId);
  if(action==='cardprev'||action==='cardnext')return shiftBrowser(action==='cardprev'?-1:1,action);
  if(action==='deckstart'||action==='deckonly'||action==='practice')return start(deckFilter,$('#mode')?.value||'translate',action==='practice'?'practice':action==='deckonly'?'only':'scheduled');
  if(action==='gohome')return route('home');
@@ -375,10 +426,9 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
   if(!session.practice){
    const now=new Date(),g=Number(b.dataset.grade),first=!c.memory;
    if(action!=='rate'||![1,2,3,4].includes(g))return;
-   c.memory=scheduler().next(memory(c,now),now,g).card;db.log.push({id:c.id,day:local(now),grade:g,first});
+   if(!recordReview(c,g,now)){toast('Не удалось сохранить оценку. Расписание не изменилось.');return;}
    if(g===1)session.misses.push(c.id);else session.recalled++;
    if(first)session.newCount++;
-   session.unsaved=!persist();
   }
   session.queue.shift();session.done++;session.show=false;session.typed='';return route('review');
  }
