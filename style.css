@@ -549,3 +549,26 @@ nav button[data-nav=train]{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://w
 @media(max-width:283px){
   .card-stars{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}
 }
+
+/* Exam dates stay in the local app; keep the two study entry points unchanged. */
+.exam-panel{
+  display:grid;gap:8px;min-width:0;
+}
+.exam-panel .summary{
+  margin:0;font-size:.88rem;line-height:1.42;
+}
+.exam-date-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;
+}
+.exam-date-row .field,.exam-date-row input{min-width:0;max-width:100%}
+.exam-date-row input[type=date]{-webkit-appearance:none;appearance:none;text-align:left}
+.exam-date-row input[type=date]::-webkit-date-and-time-value{text-align:left}
+.exam-plan{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:4px 10px;padding-block-start:5px;border-top:1px solid #dedede;
+  font-size:.83rem;color:#484848;line-height:1.36;min-width:0;overflow-wrap:anywhere;
+}
+.exam-plan .btn{min-height:44px}
+@media (max-width:350px){
+  .exam-date-row{grid-template-columns:minmax(0,1fr)}
+}

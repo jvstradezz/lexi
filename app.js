@@ -1,5 +1,6 @@
 import {fsrs,createEmptyCard,generatorParameters} from './fsrs/index.mjs';
 import {buildTrainingQuestions,hasSynonym,matchesTrainingAnswer} from './training.mjs';
+import {examEffectiveDue,examPlan,parseExamDate,validExamDate} from './exam.mjs';
 import seed, {dailySeed} from './words.js';
 const $=s=>document.querySelector(s), app=$('#app');
 const KEY='lexi-local-v1', DAY=86400000, labels=['','Не вспомнил','С трудом','Вспомнил','Легко'];
@@ -22,7 +23,7 @@ try{
   catch{corruptRaw=storedRaw;storageIssue='Повреждённые данные не перезаписываются. Скачай исходный файл или восстанови исправную копию.';}
  }
 }catch{storageIssue='Хранилище браузера недоступно. Скачивай копию, чтобы не потерять изменения.';}
-let screen='home', deckFilter='all', search='', session=null, browserSession=null, quizSession=null, toastTimer, editId=null, lastHome='', importTarget='mine', importReturn='decks', importRevision=0;
+let screen='home', deckFilter='all', search='', session=null, browserSession=null, quizSession=null, toastTimer, editId=null, lastHome='', importTarget='mine', importReturn='decks', importRevision=0, examDraft=null;
 const training={deck:'all',direction:'en-ru',mode:'translate'};
 const trainModes={
  translate:['Выбрать перевод','Варианты ответа'],
@@ -61,11 +62,21 @@ function recordReview(card,grade,now=new Date()){
 }
 const seenToday=()=>db.log.filter(x=>x.day===local());
 const newRemaining=()=>Math.max(0,db.maxNew-seenToday().filter(x=>x.first).length);
-const available=(d='all',now=Date.now(),reviewOnly=false)=>{const list=db.cards.filter(c=>d==='all'||d===c.deck);return [...list.filter(c=>c.memory&&Date.parse(c.memory.due)<=now).sort((a,b)=>Date.parse(a.memory.due)-Date.parse(b.memory.due)),...(reviewOnly?[]:list.filter(c=>!c.memory).slice(0,newRemaining()))];};
-const nextDue=(d='all',now=Date.now())=>db.cards
- .filter(c=>(d==='all'||d===c.deck)&&c.memory&&Date.parse(c.memory.due)>now)
- .reduce((first,c)=>Math.min(first,Date.parse(c.memory.due)),Infinity);
+function available(d='all',now=Date.now(),reviewOnly=false){
+ const plan=examPlan(db.examDate,now),list=cardsFor(d);
+ const due=list.filter(c=>c.memory).map(c=>[c,examEffectiveDue(c,plan,now)])
+  .filter(([,at])=>at<=now).sort((a,b)=>a[1]-b[1]).map(([c])=>c);
+ const unseen=list.filter(c=>!c.memory);
+ return [...due,...(plan.active?unseen:reviewOnly?[]:unseen.slice(0,newRemaining()))];
+}
+function nextDue(d='all',now=Date.now()){
+ const plan=examPlan(db.examDate,now);
+ return cardsFor(d).filter(c=>c.memory).reduce((first,c)=>{
+  const at=examEffectiveDue(c,plan,now);return at>now?Math.min(first,at):first;
+ },Infinity);
+}
 const when=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(ms):'';
+const calendarDate=date=>new Intl.DateTimeFormat('ru',{day:'numeric',month:'long'}).format(date);
 const streak=()=>{const set=new Set(db.log.map(x=>x.day));let i=set.has(local())?0:1,n=0;while(set.has(local(plus(-i++))))n++;return n};
 const btn=(a,t,cl='',attrs='')=>'<button type="button" class="btn '+cl+'" data-act="'+a+'" '+attrs+'>'+t+'</button>';
 const svg='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>';
@@ -88,10 +99,11 @@ function weeklyDecks(){
 const cardsFor=deck=>db.cards.filter(c=>deck==='all'||c.deck===deck);
 const scopeText=deck=>deckName(deck)||'Все недели';
 function home(){
- const c=dailyWord(),exists=db.cards.some(x=>normalize(x.word)===normalize(c.word)),due=available('all',Date.now(),true).length;
+ const c=dailyWord(),exists=db.cards.some(x=>normalize(x.word)===normalize(c.word)),now=Date.now(),plan=examPlan(db.examDate,now),due=available('all',now,true).length;
  return head('LEXI','Карточки','Листай слова выбранной недели или всей колоды.')+
  '<section class="pane launch section card-launch"><div><strong>Все недели</strong><small>'+countWords(db.cards.length)+'</small></div>'+btn('cards','Все карточки','primary',db.cards.length?'data-scope="all"':'disabled')+
- (due?btn('cardsdue','К повтору: '+due,'card-due-cta'):'')+'</section>'+
+ (due?btn('cardsdue','К повтору: '+due,'card-due-cta'):'')+
+ (plan.active?'<p class="exam-plan exam-status">К экзамену · '+e(calendarDate(plan.date))+'</p>':'')+'</section>'+
  '<section class="week-section section" aria-labelledby="week-heading"><div class="row deck-toolbar"><h2 id="week-heading">Твои недели</h2>'+btn('import','+ Импорт','primary import-cta','data-new="true"')+'</div>'+weeklyDecks()+
  '<div class="cluster card-tools">'+btn('opendecks','Список и правка')+btn('add','+ Слово')+'</div></section>'+
  '<article class="glass section"><div class="row"><span class="tag">✦ Слово дня</span>'+speakButton(c.word)+'</div><h2 class="word" lang="en">'+e(c.word)+'</h2><small>'+e(c.stress)+'</small>'+details(c)+'<div class="dock">'+(exists?btn('finddaily','Найти в колодах'):btn('daily','В мои слова','primary'))+'</div></article>';
@@ -165,7 +177,8 @@ function train(){
  const cards=cardsFor(training.deck),synCount=cards.filter(hasSynonym).length;
  const isSyn=training.mode==='synonyms',isScheduled=training.mode==='scheduled';
  const total=isScheduled?available(training.deck).length:isSyn?synCount:cards.length;
- const help=isScheduled?(total?'Слова к повтору и в пределах дневного лимита. Ответы обновят расписание.':'По расписанию сейчас нет слов. Выбери другой режим для свободной тренировки.'):
+ const exam=examPlan(db.examDate).active;
+ const help=isScheduled?(total?(exam?'Повторения к экзамену и новые слова без дневного лимита.':'Слова к повтору и в пределах дневного лимита. Ответы обновят расписание.'):'По расписанию сейчас нет слов. Выбери другой режим для свободной тренировки.'):
   isSyn?(synCount?'В тренировку попадут только слова с синонимами.':'В этой неделе нет синонимов. Добавь их через «Список и правка» в карточках.'):'Без лимита, вне расписания.';
  return head('LEXI','Тренировка','Выбери слова и формат проверки.')+
  '<section class="pane section stack training-setup"><div class="training-controls">'+
@@ -242,13 +255,13 @@ function browse(){
  '<div class="browse-controls cluster">'+btn('cardprev','Назад','',s.index===0?'disabled':'')+btn('cardnext','Дальше','primary',s.index===n-1?'disabled':'')+'</div>'+
  '<p class="summary swipe-hint" id="browseHint">Коснись карточки для переворота. Листай свайпом или кнопками. Только оценка звёздами меняет расписание.</p></div>';
 }
-const dueAt=c=>c.memory?new Date(c.memory.due).getTime():0;
-const canRate=c=>!c.memory||dueAt(c)<=Date.now();
+const dueAt=(c,now=Date.now())=>examEffectiveDue(c,db.examDate,now);
+const canRate=(c,now=Date.now())=>!c.memory||dueAt(c,now)<=now;
 function ratingContent(s,c){
- const given=s.rated.get(c.id);
- if(!canRate(c)){
+ const given=s.rated.get(c.id),now=Date.now();
+ if(!canRate(c,now)){
   const saved=given?'Сохранено · '+given+'/5':'Ещё не пора повторять';
-  return '<p class="card-rate-heading" id="cardRatingStatus" tabindex="-1">'+saved+'</p><p class="card-rate-note">Следующее повторение: '+e(when(dueAt(c)))+'</p>';
+  return '<p class="card-rate-heading" id="cardRatingStatus" tabindex="-1">'+saved+'</p><p class="card-rate-note">Следующее повторение: '+e(when(dueAt(c,now)))+'</p>';
  }
  return '<p class="card-rate-heading" id="cardRatingStatus" tabindex="-1">Как вспомнил?</p>'+
  '<div class="card-stars" role="group" aria-label="Оценка от одной до пяти звёзд">'+cardGrades.map(([,label],i)=>{
@@ -286,7 +299,15 @@ function shiftBrowser(shift,focus=''){
  if(focus){const target=app.querySelector('[data-act="'+focus+'"]:not([disabled])')||app.querySelector('[data-browse-card]');target?.focus({preventScroll:true});}
  return true;
 }
-function showMatches(){let target=$('#matches-list');if(!target)return;const data=db.cards.filter(c=>(deckFilter==='all'||c.deck===deckFilter)&&(!search||[c.word,c.meaning,c.example].some(x=>x?.toLowerCase().includes(search.toLowerCase()))));$('#matches').textContent=data.length+' карточек';target.innerHTML=data.map(c=>'<div class="pane row"><div><strong lang="en">'+e(c.word)+'</strong><p class="muted wrap">'+e(c.meaning)+'</p><small>'+(!c.memory?'Новая':Date.parse(c.memory.due)<=Date.now()?'Пора повторить':'Повтор через '+delta(c.memory.due))+'</small></div>'+btn('edit','Править','','data-id="'+e(c.id)+'"')+'</div>').join('')||'<p class="pane">Ничего не нашлось.</p>'}
+function showMatches(){
+ const target=$('#matches-list');if(!target)return;
+ const data=cardsFor(deckFilter).filter(c=>!search||[c.word,c.meaning,c.example].some(x=>x?.toLowerCase().includes(search.toLowerCase()))),now=Date.now(),plan=examPlan(db.examDate,now);
+ $('#matches').textContent=data.length+' карточек';
+ target.innerHTML=data.map(c=>{
+  const at=examEffectiveDue(c,plan,now);
+  return '<div class="pane row"><div><strong lang="en">'+e(c.word)+'</strong><p class="muted wrap">'+e(c.meaning)+'</p><small>'+(!c.memory?'Новая':at<=now?'Пора повторить':'Повтор через '+delta(at,now))+'</small></div>'+btn('edit','Править','','data-id="'+e(c.id)+'"')+'</div>';
+ }).join('')||'<p class="pane">Ничего не нашлось.</p>';
+}
 function editor(){const c=db.cards.find(x=>x.id===editId)||{};return head('Твой словарь',editId?'Правка':'Новое слово','Перевод обязателен. Пример и ударение помогут вспомнить слово.')+'<form class="pane stack section" id="wordForm">'+field('word','Слово или фраза',c.word,'reliable',true)+field('meaning','Перевод',c.meaning,'надёжный',true)+'<label class="field"><span>Колода</span><select name="deck">'+options(c.deck||(deckFilter==='all'?'mine':deckFilter))+'</select></label>'+field('stress','Ударение или IPA',c.stress,'re-LI-a-ble')+field('syn','Синоним',c.syn,'dependable')+field('example','Пример',c.example,'She is a reliable friend.')+field('cloze','Отдельный пример с пропуском (необязательно)',c.cloze,'He needs a ___ partner.')+'<div class="cluster"><button type="submit" class="btn primary">Сохранить</button>'+btn('cancel','Отмена')+(editId?btn('remove','Удалить','danger'):'')+'</div></form>'}
 function addDeck(){return head('Твой словарь','Новая колода','Например, «Пары», «Квизы» или «Слова из сериала».')+'<form class="pane stack section" id="deckForm">'+field('name','Название','','Week 12',true)+'<div class="cluster"><button type="submit" class="btn primary">Создать</button>'+btn('cancel','Отмена')+'</div></form>'}
 function importer(){
@@ -350,7 +371,35 @@ function updateImportPreview(){
  else if(isNew&&!name&&raw.trim())msg+=' Укажи название недели.';
  preview.textContent=msg;submit.disabled=!count.cards.length||nameIssue;
 }
-function stats(){const count=d=>db.log.filter(x=>x.day===local(d)).length,ds=dates(),top=Math.max(1,...ds.map(count));return head('Твой темп','Прогресс','Учитываются только ответы с интервальным повторением.')+'<div class="pair section"><div class="pane"><p class="stat">'+streak()+'</p><small>Дней подряд</small></div><div class="pane"><p class="stat">'+seenToday().length+'</p><small>Ответов сегодня</small></div></div><div class="pane section"><h3>Последние 7 дней</h3><div class="chart">'+ds.map(d=>'<div><small>'+count(d)+'</small><div class="col" style="height:'+Math.max(5,60*count(d)/top)+'px"></div><small>'+days[d.getDay()]+'</small></div>').join('')+'</div></div>'+
+function examSettings(){
+ const plan=examPlan(db.examDate),draftPlan=examDraft?examPlan(examDraft):null;
+ const upcoming=draftPlan?.active?draftPlan:plan;
+ return '<section class="pane section stack exam-panel"><h3>Режим к экзамену</h3>'+
+ (plan.active?'<p class="exam-plan">Экзамен · '+e(calendarDate(plan.date))+'</p>':plan.date?'<p class="summary">Дата прошла. Работает обычное расписание.</p>':'')+
+ (draftPlan?.active?'<p class="summary">Дата из ссылки не сохранена. Проверь и нажми «Сохранить дату».</p>':'')+
+ '<form class="stack" id="examForm"><div class="exam-date-row"><label class="field"><span>Дата экзамена</span><input id="examDate" name="examDate" type="date" min="'+local(plus(1))+'" value="'+e(examDraft??db.examDate??'')+'" required></label>'+
+ '<button type="submit" class="btn primary">Сохранить дату</button></div></form>'+
+ (upcoming.active?'<small>Контрольные повторения: '+upcoming.checkpoints.map(d=>e(calendarDate(d))).join(' и ')+'.</small>':'')+
+ '<small>Все новые слова попадают в «К повтору» без лимита. Обычные интервалы сохраняются.</small>'+
+ (plan.date?'<div>'+btn('examremove','Отключить режим')+'</div>':'')+'</section>';
+}
+function setExamDate(date){
+ const next={...db};
+ if(date===null)delete next.examDate;
+ else if(validExamDate(date))next.examDate=date;
+ else return toast('Выбери дату позже сегодняшней');
+ if(!persist(next,false,false)){toast('Не удалось сохранить дату. Режим не изменился.');return;}
+ db=next;examDraft=null;route('stats');toast(date===null?'Режим к экзамену отключён':'Дата сохранена');
+}
+function openExamLink(){
+ const loc=window.location;
+ if(typeof loc?.hash!=='string'||!loc.hash.startsWith('#exam='))return false;
+ const date=loc.hash.slice(6);
+ try{window.history?.replaceState(window.history.state,'',loc.pathname+(loc.search||''));}catch{/* Date setup still works if browser history is unavailable. */}
+ if(!validExamDate(date)){toast('В ссылке нет будущей даты экзамена');return false;}
+ examDraft=date;route('stats');return true;
+}
+function stats(){const count=d=>db.log.filter(x=>x.day===local(d)).length,ds=dates(),top=Math.max(1,...ds.map(count));return head('Твой темп','Прогресс','Учитываются только ответы с интервальным повторением.')+examSettings()+'<div class="pair section"><div class="pane"><p class="stat">'+streak()+'</p><small>Дней подряд</small></div><div class="pane"><p class="stat">'+seenToday().length+'</p><small>Ответов сегодня</small></div></div><div class="pane section"><h3>Последние 7 дней</h3><div class="chart">'+ds.map(d=>'<div><small>'+count(d)+'</small><div class="col" style="height:'+Math.max(5,60*count(d)/top)+'px"></div><small>'+days[d.getDay()]+'</small></div>').join('')+'</div></div>'+
  '<div class="pane settings section stack"><h3>Настройки</h3><label class="field"><span>Новых слов в день</span><select id="maxNew">'+[0,3,5,8,10,15,20].map(v=>'<option '+(db.maxNew===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field"><span>Целевая вероятность вспомнить</span><select id="retention">'+[.85,.9,.95].map(v=>'<option value="'+v+'" '+(db.retention===v?'selected':'')+'>'+Math.round(v*100)+'%</option>').join('')+'</select></label><small>90% по умолчанию. Выше цель — чаще повторения. Изменение действует при следующих ответах.</small><details><summary>Как это устроено</summary><p>FSRS подбирает дату следующего повторения по истории карточки. Вспоминай слово до ответа, затем оцени результат.</p><p><a href="https://doi.org/10.1126/science.1152408" target="_blank" rel="noopener">Исследование активного вспоминания</a> · <a href="https://open-spaced-repetition.github.io/ts-fsrs/guide/" target="_blank" rel="noopener">Документация FSRS</a></p></details><details><summary>Установить на iPhone</summary><p>Открой сайт в Safari. Нажми «Поделиться» → «На экран “Домой”» → «Добавить». Если пункт «Открывать как веб‑приложение» доступен, оставь его включённым.</p><p>Если уже начал учить в Safari, скачай копию, затем восстанови её в приложении: хранилища могут отличаться.</p></details><details><summary>Перенести слова и прогресс</summary><p>В старом LEXI открой «Прогресс» и нажми «Скачать копию». Открой эту версию и выбери «Восстановить» здесь. Подойдёт тот же JSON, повторно добавлять колоды не нужно.</p></details><p class="summary">Колоды и прогресс хранятся на этом устройстве, без аккаунта и синхронизации. Скачай резервную копию перед переносом или очисткой данных сайта.</p><div class="cluster">'+btn('backup','Скачать копию')+btn('restore','Восстановить')+(corruptRaw!==null?btn('backupraw','Скачать исходный файл'):'')+'</div><input class="hide" id="backupFile" type="file" accept=".json,application/json"></div>'}
 function draw(){
  const fn={home,train,quiz,decks,stats,review,browse,editor,adddeck:addDeck,import:importer}[screen]||home;
@@ -373,6 +422,7 @@ function backup(raw=false){let a=document.createElement('a');let url=URL.createO
 function isBackup(x){
  const str=y=>typeof y==='string', date=v=>str(v)&&Number.isFinite(Date.parse(v)), id=v=>str(v)&&v.length>0&&v.length<=200;
  if(x?.version!==1||!Array.isArray(x.decks)||!x.decks.length||x.decks.length>=3000||!x.decks.every(d=>d&&id(d.id)&&d.id!=='all'&&d.id!=='__new__'&&str(d.name)&&d.name.trim()))return false;
+ if(x.examDate!=null&&!parseExamDate(x.examDate))return false;
  const deckIds=new Set(x.decks.map(d=>d.id));
  return deckIds.size===x.decks.length&&Array.isArray(x.cards)&&x.cards.length<50000&&
  x.cards.every(c=>c&&id(c.id)&&str(c.word)&&c.word.trim()&&str(c.meaning)&&c.meaning.trim()&&deckIds.has(c.deck)&&['stress','syn','example','cloze'].every(k=>c[k]==null||str(c[k]))&&(c.memory===null||(date(c.memory?.due)&&date(c.memory?.last_review)&&[c.memory.stability,c.memory.difficulty,c.memory.scheduled_days,c.memory.reps,c.memory.lapses,c.memory.learning_steps].every(Number.isFinite)&&[1,2,3].includes(c.memory.state))))&&
@@ -408,6 +458,7 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
   return;
  }
  if(action==='cardrate')return rateCard(Number(b.dataset.stars),b.dataset.cardId);
+ if(action==='examremove')return setExamDate(null);
  if(action==='cardprev'||action==='cardnext')return shiftBrowser(action==='cardprev'?-1:1,action);
  if(action==='deckstart'||action==='deckonly'||action==='practice')return start(deckFilter,$('#mode')?.value||'translate',action==='practice'?'practice':action==='deckonly'?'only':'scheduled');
  if(action==='gohome')return route('home');
@@ -453,6 +504,7 @@ document.addEventListener('keydown',ev=>{
  if(shiftBrowser(ev.key==='ArrowLeft'?-1:1,'flip'))ev.preventDefault();
 });
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,fd=new FormData(f);
+ if(f.id==='examForm')return setExamDate(clean(fd.get('examDate')));
  if(f.id==='quizForm')return scoreQuiz(fd.get('answer')??$('#quizAnswer')?.value);
  if(f.id==='answerForm'){
   const c=active();if(!c||session.show)return;
@@ -521,7 +573,7 @@ document.addEventListener('change',async ev=>{
    const newDb=JSON.parse(await file.text());if(!isBackup(newDb))throw Error();
    if(confirm('Заменить текущие колоды и прогресс данными из этой копии?')){
     if(!persist(newDb,true)){draw();return;}
-    db=newDb;deckFilter='all';training.deck='all';search='';route('home');toast('Копия восстановлена');
+    db=newDb;deckFilter='all';training.deck='all';search='';examDraft=null;route('home');toast('Копия восстановлена');
    }
   }catch{toast('Не удалось прочитать резервную копию LEXI');}finally{x.value='';}
  }
@@ -533,5 +585,6 @@ const refreshHome=()=>{
  if(app.contains(focus)&&focus?.matches?.('button,a,input,select,textarea,summary'))return;
  draw();
 };
-draw();document.addEventListener('visibilitychange',refreshHome);setInterval(refreshHome,60000);
+if(!openExamLink())draw();window.addEventListener('hashchange',openExamLink);
+document.addEventListener('visibilitychange',refreshHome);setInterval(refreshHome,60000);
 if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
