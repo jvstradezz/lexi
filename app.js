@@ -79,6 +79,7 @@ function weeklyDecks(){
 }
 function home(){const c=dailyWord(),tip=tips[dayIndex()%tips.length],queue=available(),old=queue.filter(x=>x.memory).length,exists=db.cards.some(x=>normalize(x.word)===normalize(c.word)),due=when(nextDue());
  return head(nice(new Date())+' · LEXI','Английский<br>по неделям','Выбери неделю и начни с её слов.')+
+ (db.cards.length?'<section class="pane launch section exam-launch" aria-label="Подготовка к экзамену"><div><strong>Все слова</strong><small>'+countWords(db.cards.length)+' из всех недель · без дневного лимита</small></div>'+btn('allpractice','Тренировать все слова','primary')+'</section>':'')+
  '<section class="week-section section" aria-labelledby="week-heading"><div class="row deck-toolbar"><h2 id="week-heading">Твои недели</h2>'+btn('import','+ Импорт','primary import-cta','data-new="true"')+'</div>'+weeklyDecks()+'</section>'+
  '<section class="pane launch section"><div><strong>'+(queue.length?queue.length+' к тренировке':'На сегодня всё')+'</strong><small>'+(queue.length?'Все недели · '+old+' повторить · '+(queue.length-old)+' новых':due?'Следующее повторение: '+due:db.cards.some(x=>!x.memory)?'Можно изменить лимит новых слов в «Прогрессе».':'Добавь слово в колоду, чтобы начать.')+'</small></div>'+
  (queue.length?btn('start','Начать','primary'):db.cards.length?btn('homepractice','Свободная практика'):btn('opendecks','Открыть колоды','primary'))+
@@ -86,10 +87,10 @@ function home(){const c=dailyWord(),tip=tips[dayIndex()%tips.length],queue=avail
  '<article class="glass section"><div class="row"><span class="tag">✦ Слово дня</span>'+speakButton(c.word)+'</div><h2 class="word" lang="en">'+e(c.word)+'</h2><small>'+e(c.stress)+'</small>'+details(c)+'<div class="dock">'+(exists?btn('finddaily','Найти в колодах'):btn('daily','В мои слова','primary'))+'</div></article>'+
  '<article class="pane section"><p class="eyebrow">Приём дня</p><h3>'+tip[0]+'</h3><p class="summary">'+tip[1]+'</p></article>'}
 function start(id,mode='translate',kind='scheduled',subset){
- const practice=kind==='practice',only=kind==='only';
+ const exam=kind==='exam',practice=kind==='practice'||exam,only=kind==='only';
  const items=practice?db.cards.filter(c=>(id==='all'||c.deck===id)&&(!subset||subset.includes(c.id))):available(id,Date.now(),only);
  if(!items.length){toast(only?'Сейчас нет слов на повторение':'Здесь пока нет карточек для тренировки');return;}
- session={deck:id,queue:items.map(c=>c.id),total:items.length,done:0,show:false,typed:'',mode,practice,only,introduced:new Set(),misses:[],recalled:0,newCount:0,unsaved:false};
+ session={deck:id,queue:items.map(c=>c.id),total:items.length,done:0,show:false,typed:'',mode,exam,practice,only,introduced:new Set(),misses:[],recalled:0,newCount:0,unsaved:false};
  route('review');
 }
 const active=()=>session&&db.cards.find(c=>c.id===session.queue[0]);
@@ -100,7 +101,7 @@ const normalize=s=>s.toLowerCase().trim().replace(/[’‘]/g,"'").replace(/[.!?
 function finished(){
  const due=when(nextDue(session.deck)), nowDue=available(session.deck,Date.now(),true).length;
  return head('Тренировка окончена','Готово','Пройдено карточек: '+session.done+(session.practice?' · интервалы не изменились':session.unsaved&&storageIssue?' · часть ответов только в памяти':' · интервалы обновлены'))+
- '<div class="pane section stack session-finish">'+(session.practice?'<p>Свободная практика не меняет расписание.</p>':
+ '<div class="pane section stack session-finish">'+(session.practice?'<p>'+(session.exam?'Ты прошёл все слова из всех недель. Расписание FSRS не изменилось.':'Свободная практика не меняет расписание.')+'</p>':
  '<div class="pair"><div><p class="stat">'+session.recalled+'</p><small>Вспомнил без подсказки</small></div><div><p class="stat">'+session.newCount+'</p><small>Новых слов попробовал</small></div></div>'+
  '<p class="summary">'+(nowDue?'Уже пора повторить: '+nowDue+'.':due?'Следующее повторение: '+due+'.':'Новых повторений пока нет.')+'</p>')+
  '<div class="cluster">'+btn('exit',session.deck==='all'?'К неделям':'К неделе','primary')+(!session.practice&&session.misses.length?btn('missed','Потренировать ошибки'):'')+'</div></div>';
@@ -108,15 +109,40 @@ function finished(){
 function review(){
  if(!session)return home();const c=active();if(!c)return finished();
  const preview=previewNeeded(c);
- const top='<div class="row"><div><p class="eyebrow">'+(session.practice?'Свободная практика':session.only?'Только повторение':'Интервальное повторение')+'</p><h1 class="session-heading">Карточка '+(session.done+1)+' из '+session.total+'</h1></div>'+btn('exit','Выйти')+'</div>'+
+ const top='<div class="row"><div><p class="eyebrow">'+(session.exam?'Все слова · экзамен':session.practice?'Свободная практика':session.only?'Только повторение':'Интервальное повторение')+'</p><h1 class="session-heading">Карточка '+(session.done+1)+' из '+session.total+'</h1></div>'+btn('exit','Выйти')+'</div>'+
  '<div class="bar" role="progressbar" aria-label="Прогресс сессии" aria-valuenow="'+session.done+'" aria-valuemax="'+session.total+'"><div style="width:'+100*session.done/session.total+'%"></div></div>';
  if(preview)return top+'<article class="glass review new-card"><div><div class="row"><span class="tag">Новое слово</span>'+speakButton(c.word)+'</div><h2 class="word" lang="en">'+e(c.word)+'</h2>'+(c.stress?'<small>'+e(c.stress)+'</small>':'')+details(c)+'</div>'+btn('learn',session.queue.length>1?'Запомнить':'Закрыть и вспомнить','primary wide')+'</article>'+
  '<p class="summary section">'+(session.queue.length>1?'Прочитай или послушай слово. Оно вернётся в этой тренировке, и тогда попробуешь вспомнить его сам.':'Прочитай или послушай слово. Затем закрой подсказку и попробуй воспроизвести его по памяти.')+'</p>';
- const m=modeFor(c),recognize=m==='recognize',q=recognize?c.word:m==='cloze'?c.cloze:c.meaning, t=new Date();
- const reveal=session.show?'<div id="recall-answer" tabindex="-1">'+(!recognize?'<h2 class="word" lang="en">'+e(c.word)+'</h2>':'')+(c.stress?'<small>'+e(c.stress)+'</small>':'')+details(c)+(session.typed?'<p class="example">'+(normalize(session.typed)===normalize(c.word)?'✓ Совпало':'Твой ответ: '+e(session.typed))+'</p>':'')+'</div>':'';
- let controls=session.show?(session.practice?btn('next','Следующая карточка','primary wide'):'<div class="ratings">'+[1,2,3,4].map(g=>btn('rate',labels[g]+'<small>'+delta(scheduler().next(memory(c,t),t,g).card.due,t.getTime())+'</small>','','data-grade="'+g+'"')).join('')+'</div>'):
- '<form id="answerForm" class="stack">'+(!recognize?'<label class="field"><span>Твой ответ (необязательно)</span><input id="typed" lang="en" type="text" maxlength="160" placeholder="Напиши по памяти" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>':'')+'<button class="btn primary wide" type="submit">Показать ответ</button></form>';
- return top+'<article class="glass review"><div><div class="row"><span class="tag">'+modes[m]+'</span>'+(session.show||recognize?speakButton(c.word):'')+'</div><p class="'+(session.show?'example':'word')+'" lang="'+(m==='translate'?'ru':'en')+'">'+e(q)+'</p>'+reveal+'</div>'+controls+'</article><p class="summary section rating-help">'+(session.show?(session.practice?'Сравни свой ответ с карточкой.':'Не ответил сам? Выбери «Не вспомнил». Ответил, но долго подбирал слово? «С трудом».'):'Попробуй вспомнить до того, как откроешь ответ.')+'</p>';
+ const m=modeFor(c),recognize=m==='recognize',q=recognize?c.word:m==='cloze'?c.cloze:c.meaning;
+ const front='<div><p class="word" lang="'+(m==='translate'?'ru':'en')+'">'+e(q)+'</p></div>';
+ return top+'<article class="review review-flip-shell"><div class="row"><span class="tag">'+modes[m]+'</span><div id="practiceSpeak">'+(session.show||recognize?speakButton(c.word):'')+'</div></div>'+
+ '<div class="practice-flip flip-card'+(session.show?' is-flipped':'')+'" id="practiceFlip" data-side="'+(session.show?'back':'front')+'">'+flipFaces(front,session.show?recallAnswer(c):'',session.show,false)+'</div>'+
+ '<div id="reviewControls">'+reviewControls(c,m)+'</div></article><p class="summary section rating-help" id="ratingHelp">'+recallGuidance()+'</p>';
+}
+function recallAnswer(c){return '<div id="recall-answer" tabindex="-1"><h2 class="word" lang="en">'+e(c.word)+'</h2>'+(c.stress?'<small>'+e(c.stress)+'</small>':'')+details(c)+(session.typed?'<p class="example">'+(normalize(session.typed)===normalize(c.word)?'✓ Совпало':'Твой ответ: '+e(session.typed))+'</p>':'')+'</div>'}
+function reviewControls(c,m){
+ if(session.show){
+  if(session.practice)return btn('next',session.done+1===session.total?'Завершить':'Следующая карточка','primary wide');
+  const t=new Date(), model=scheduler(),state=memory(c,t);
+  return '<div class="ratings">'+[1,2,3,4].map(g=>btn('rate',labels[g]+'<small>'+delta(model.next(state,t,g).card.due,t.getTime())+'</small>','','data-grade="'+g+'"')).join('')+'</div>';
+ }
+ return '<form id="answerForm" class="stack">'+(m!=='recognize'?'<label class="field"><span>Твой ответ (необязательно)</span><input id="typed" lang="en" type="text" maxlength="160" placeholder="Напиши по памяти" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>':'')+'<button class="btn primary wide" type="submit">Показать ответ</button></form>';
+}
+function recallGuidance(){
+ if(session.show)return session.practice?'Сравни свой ответ с карточкой.':'Не ответил сам? Выбери «Не вспомнил». Ответил, но долго подбирал слово? «С трудом».';
+ return session.exam?'Вспомни английское слово до переворота. Лимитов нет, интервалы FSRS не меняются.':'Попробуй вспомнить до того, как откроешь ответ.';
+}
+function flipFaces(front,back,flipped,inline){
+ const tag=inline?'span':'div';
+ return '<'+tag+' class="flip-inner"><'+tag+' class="glass flip-face flip-front" aria-hidden="'+flipped+'">'+front+'</'+tag+'><'+tag+' class="glass flip-face flip-back" aria-hidden="'+(!flipped)+'">'+back+'</'+tag+'></'+tag+'>';
+}
+function turnFlip(stage,back,backContent){
+ const frontNode=stage?.querySelector('.flip-front'),backNode=stage?.querySelector('.flip-back');
+ if(!frontNode||!backNode)return false;
+ if(back&&!backNode.firstElementChild)backNode.innerHTML=backContent;
+ stage.dataset.side=back?'back':'front';stage.classList.toggle('is-flipped',back);
+ frontNode.setAttribute('aria-hidden',String(back));backNode.setAttribute('aria-hidden',String(!back));
+ return true;
 }
 function options(sel){return db.decks.map(x=>'<option value="'+e(x.id)+'" '+(x.id===sel?'selected':'')+'>'+e(x.name)+'</option>').join('')}
 const field=(name,title,value='',placeholder='',req=false)=>'<label class="field"><span>'+title+'</span><input name="'+name+'" value="'+e(value)+'" placeholder="'+e(placeholder)+'" maxlength="'+(name==='word'?100:260)+'" '+(req?'required':'')+'></label>';
@@ -126,7 +152,8 @@ function decks(){
  '<div class="cluster section deck-toolbar">'+btn('gohome','К списку недель')+btn('import','+ Импорт','primary import-cta')+btn('add','+ Слово')+'</div>'+
  '<div class="pane section stack"><label class="field"><span>Неделя</span><select id="deckFilter"><option value="all" '+(deckFilter==='all'?'selected':'')+'>Все недели</option>'+options(deckFilter)+'</select></label>'+
  '<div class="cluster deck-actions">'+btn('cards','Карточки','pastel',cards.length?'':'disabled')+btn('deckstart','Тренировать','primary',cards.length?'':'disabled')+'</div>'+
- '<label class="field"><span>Режим тренировки</span><select id="mode">'+Object.entries(modes).map(([v,n])=>'<option value="'+v+'" '+(v==='translate'?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div class="cluster">'+btn('deckonly','Только повторение', '',cards.length?'':'disabled')+btn('practice','Все слова', '',cards.length?'':'disabled')+'</div><small>«Карточки» — просмотр без оценки. «Тренировать» — интервальное повторение и новые слова. «Все слова» — тренировка без изменения расписания.</small></div>'+
+ '<label class="field"><span>Режим тренировки</span><select id="mode">'+Object.entries(modes).map(([v,n])=>'<option value="'+v+'" '+(v==='translate'?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div class="cluster">'+btn('deckonly','Только повторение', '',cards.length?'':'disabled')+btn('practice',name?'Все слова недели':'Свободная практика', '',cards.length?'':'disabled')+'</div><small>«Карточки» — просмотр без оценки. «Тренировать» — интервальное повторение и новые слова. Свободная практика не меняет расписание.</small></div>'+
+ (db.cards.length?'<section class="pane launch section exam-launch" aria-label="Подготовка к экзамену"><div><strong>Все недели</strong><small>'+countWords(db.cards.length)+' · без дневного лимита</small></div>'+btn('allpractice','Тренировать все слова','primary')+'</section>':'')+
  '<div class="section"><label class="field"><span>Поиск по словам</span><input id="search" value="'+e(search)+'" type="search" placeholder="Например, yield"></label><p class="muted sub" id="matches"></p><div class="list" id="matches-list"></div></div>'}
 function openCards(){
  const items=db.cards.filter(c=>deckFilter==='all'||c.deck===deckFilter);
@@ -139,11 +166,14 @@ function browse(){
  const c=s.items[s.index],n=s.items.length,back=s.back,scope=deckName(s.deck)||'Все недели';
  return '<div class="browse-shell"><div class="row deck-toolbar"><div><p class="eyebrow">'+e(scope)+'</p><h1 class="session-heading">Карточки</h1></div>'+btn('deckback','К неделе')+'</div>'+
  '<div class="row browse-meta"><p class="browse-progress" id="browsePosition" aria-live="polite">'+(s.index+1)+' / '+n+'</p>'+speakButton(c.word)+'</div>'+
- '<button type="button" class="glass browse-card'+(back?' is-flipped':'')+'" data-act="flip" data-browse-card data-side="'+(back?'back':'front')+'" aria-describedby="browseHint"><span class="browse-side"><span class="tag">'+(back?'Перевод':'Английский')+'</span>'+
- (back?'<span class="word">'+e(c.meaning)+'</span>'+(c.syn?'<span class="muted sub">Близкое слово: '+e(c.syn)+'</span>':'')+(c.example?'<span class="example" lang="en">'+e(c.example)+'</span>':''):'<span class="word" lang="en">'+e(c.word)+'</span>'+(c.stress?'<small>'+e(c.stress)+'</small>':''))+
- '</span><span class="browse-meta">'+(back?'Показать слово':'Показать перевод')+'</span></button>'+
+ '<button type="button" class="browse-card flip-card'+(back?' is-flipped':'')+'" data-act="flip" data-browse-card data-side="'+(back?'back':'front')+'" aria-describedby="browseHint">'+flipFaces(browseFace(c,false),back?browseFace(c,true):'',back,true)+'</button>'+
  '<div class="browse-controls cluster">'+btn('cardprev','Назад','',s.index===0?'disabled':'')+btn('cardnext','Дальше','primary',s.index===n-1?'disabled':'')+'</div>'+
  '<p class="summary swipe-hint" id="browseHint">Коснись карточки для переворота. Листай свайпом или кнопками. Прогресс повторений не меняется.</p></div>';
+}
+function browseFace(c,back){
+ return '<span class="browse-side"><span class="tag">'+(back?'Перевод':'Английский')+'</span>'+
+ (back?'<span class="word" lang="ru">'+e(c.meaning)+'</span>'+(c.syn?'<span class="muted sub">Близкое слово: '+e(c.syn)+'</span>':'')+(c.example?'<span class="example" lang="en">'+e(c.example)+'</span>':''):'<span class="word" lang="en">'+e(c.word)+'</span>'+(c.stress?'<small>'+e(c.stress)+'</small>':''))+
+ '</span><span class="browse-meta">'+(back?'Показать слово':'Показать перевод')+'</span>';
 }
 function shiftBrowser(shift,focus=''){
  const s=browserSession;if(!s||screen!=='browse')return false;
@@ -248,13 +278,17 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
  if(action==='start')return start('all');
  if(action==='homeonly')return start('all','translate','only');
  if(action==='homepractice')return start('all','mix','practice');
+ if(action==='allpractice')return start('all','translate','exam');
  if(action==='opendecks'){search='';deckFilter='all';return route('decks');}
  if(action==='selectdeck'&&deckName(b.dataset.id)){search='';deckFilter=b.dataset.id;return route('decks');}
  if(action==='cards')return openCards();
  if(action==='deckback'&&browserSession){deckFilter=browserSession.deck;return route('decks');}
  if(action==='flip'&&browserSession){
   if(Date.now()<ignoreFlipUntil&&ev.detail!==0)return;
-  browserSession.back=!browserSession.back;draw();app.querySelector('[data-browse-card]')?.focus({preventScroll:true});return;
+  const c=browserSession.items[browserSession.index],back=!browserSession.back;browserSession.back=back;
+  const stage=app.querySelector('[data-browse-card]');
+  if(!turnFlip(stage,back,browseFace(c,true)))draw();
+  return;
  }
  if(action==='cardprev'||action==='cardnext')return shiftBrowser(action==='cardprev'?-1:1,action);
  if(action==='deckstart'||action==='deckonly'||action==='practice')return start(deckFilter,$('#mode').value,action==='practice'?'practice':action==='deckonly'?'only':'scheduled');
@@ -309,7 +343,15 @@ document.addEventListener('keydown',ev=>{
  if(shiftBrowser(ev.key==='ArrowLeft'?-1:1,'flip'))ev.preventDefault();
 });
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,fd=new FormData(f);
- if(f.id==='answerForm'){if(!session||previewNeeded(active()))return;session.typed=$('#typed')?.value.trim()||'';session.show=true;draw();$('#recall-answer')?.focus();return;}
+ if(f.id==='answerForm'){
+  const c=active();if(!c||session.show||previewNeeded(c))return;
+  session.typed=$('#typed')?.value.trim()||'';session.show=true;
+  const stage=app.querySelector('#practiceFlip');
+  if(turnFlip(stage,true,recallAnswer(c))){
+   $('#reviewControls').innerHTML=reviewControls(c,modeFor(c));$('#practiceSpeak').innerHTML=speakButton(c.word);$('#ratingHelp').textContent=recallGuidance();
+  }else draw();
+  $('#recall-answer')?.focus({preventScroll:true});return;
+ }
  if(f.id==='wordForm'){
   let c=Object.fromEntries([...fd].map(([k,v])=>[k,clean(v)]));
   if(!c.word||!c.meaning)return toast('Введи слово и перевод');

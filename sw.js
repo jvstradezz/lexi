@@ -1,7 +1,7 @@
 /* Each release precaches just the assets it owns; safe on shared project origins. */
 const root = new URL(self.registration.scope);
 const namespace = 'lexi-pwa:'+root.pathname+':';
-const release = namespace+'59fec23188375f28';
+const release = namespace+'992b423109ab1cc1';
 const files = ["app.js","app.webmanifest","fsrs/index.mjs","icon-192.png","icon-512.png","index.html","style.css","words.js"];
 const entries = files.map(file => new URL(file,root).href);
 const assets = new Set(entries);
