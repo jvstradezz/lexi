@@ -23,7 +23,7 @@ try{
   catch{corruptRaw=storedRaw;storageIssue='Повреждённые данные не перезаписываются. Скачай исходный файл или восстанови исправную копию.';}
  }
 }catch{storageIssue='Хранилище браузера недоступно. Скачивай копию, чтобы не потерять изменения.';}
-let screen='home', deckFilter='all', search='', session=null, browserSession=null, quizSession=null, toastTimer, editId=null, lastHome='', importTarget='mine', importReturn='decks', importRevision=0, examDraft=null;
+let screen='home', deckFilter='all', search='', session=null, browserSession=null, quizSession=null, toastTimer, editId=null, lastHome='', importTarget='mine', importReturn='decks', importRevision=0, examDraft=null, packDraft=null;
 const training={deck:'all',direction:'en-ru',mode:'translate'};
 const trainModes={
  translate:['Выбрать перевод','Варианты ответа'],
@@ -311,20 +311,27 @@ function showMatches(){
 function editor(){const c=db.cards.find(x=>x.id===editId)||{};return head('Твой словарь',editId?'Правка':'Новое слово','Перевод обязателен. Пример и ударение помогут вспомнить слово.')+'<form class="pane stack section" id="wordForm">'+field('word','Слово или фраза',c.word,'reliable',true)+field('meaning','Перевод',c.meaning,'надёжный',true)+'<label class="field"><span>Колода</span><select name="deck">'+options(c.deck||(deckFilter==='all'?'mine':deckFilter))+'</select></label>'+field('stress','Ударение или IPA',c.stress,'re-LI-a-ble')+field('syn','Синоним',c.syn,'dependable')+field('example','Пример',c.example,'She is a reliable friend.')+field('cloze','Отдельный пример с пропуском (необязательно)',c.cloze,'He needs a ___ partner.')+'<div class="cluster"><button type="submit" class="btn primary">Сохранить</button>'+btn('cancel','Отмена')+(editId?btn('remove','Удалить','danger'):'')+'</div></form>'}
 function addDeck(){return head('Твой словарь','Новая колода','Например, «Пары», «Квизы» или «Слова из сериала».')+'<form class="pane stack section" id="deckForm">'+field('name','Название','','Week 12',true)+'<div class="cluster"><button type="submit" class="btn primary">Создать</button>'+btn('cancel','Отмена')+'</div></form>'}
 function importer(){
+ if(packDraft){
+  const {added,skipped,counts}=packDraft;
+  return head('Твой словарь','Импорт нескольких недель','Текущие колоды, оценки и расписание останутся на месте.')+
+   '<section class="pane section stack"><h2>Готово к импорту: '+added+'</h2><p class="summary">Уже есть: '+skipped+'</p>'+
+   '<ul>'+counts.map(([name,total])=>'<li>'+e(name)+' · '+countWords(total)+'</li>').join('')+'</ul>'+
+   '<div class="cluster">'+btn('savepack','Добавить недели','primary',added?'':'disabled')+btn('cancel','Отмена')+'</div></section>';
+ }
  const newWeek=importTarget===NEW_DECK;
  return head('Твой словарь','Импорт недели','Вставь список из Quizlet или открой файл. Одна карточка на строку.')+
  '<form class="pane stack section" id="importForm"><label class="field"><span>Куда добавить</span><select name="deck" id="importDeck"><option value="'+NEW_DECK+'" '+(newWeek?'selected':'')+'>Создать новую неделю</option>'+options(importTarget)+'</select></label>'+
  '<div class="import-new" id="importNew" '+(newWeek?'':'hidden')+'><label class="field"><span>Название новой недели</span><input id="importDeckName" name="deckName" maxlength="120" placeholder="Week 12 · Humour" '+(newWeek?'required':'')+'></label></div>'+
  '<label class="field"><span>Список слов</span><textarea name="words" id="importWords" maxlength="'+IMPORT_MAX+'" placeholder="reliable&#9;надёжный&#10;yield&#9;давать результат" required aria-describedby="importHelp importPreview"></textarea></label>'+
- '<small id="importHelp">В Quizlet выбери разделитель Tab между термином и переводом. Загружаемый файл остаётся на устройстве.</small>'+
+ '<small id="importHelp">В Quizlet выбери разделитель Tab между термином и переводом. Пакет недель LEXI (.json) добавляется целиком. Файлы остаются на устройстве.</small>'+
  '<details><summary>Как добавить синонимы</summary><small>Порядок столбцов через Tab: слово, перевод, ударение, синоним, пример. Нет ударения? Оставь третий столбец пустым. Синонимы можно добавить и позже через «Список и правка».</small></details>'+
- '<div class="cluster">'+btn('pickimport','Выбрать файл')+'<input class="hide" id="importFile" type="file" accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values,text/csv">'+
+ '<div class="cluster">'+btn('pickimport','Выбрать файл')+'<input class="hide" id="importFile" type="file" accept=".txt,.tsv,.csv,.json,text/plain,text/tab-separated-values,text/csv,application/json">'+
  '<label class="field"><span>Разделитель</span><select name="sep" id="importSep"><option value="auto">Авто</option><option value="tab">Tab (Quizlet)</option><option value="semicolon">Точка с запятой</option><option value="comma">Запятая</option></select></label></div>'+
  '<p class="import-preview" id="importPreview" aria-live="polite">Готово к импорту: 0. Вставь первую пару «слово — перевод».</p>'+
  '<div class="cluster"><button class="btn primary" type="submit" id="importSubmit" disabled>Добавить карточки</button>'+btn('cancel','Отмена')+'</div></form>';
 }
 function startImport(preferNew=false){
- importReturn=screen==='home'?'home':'decks';
+ packDraft=null;importReturn=screen==='home'?'home':'decks';
  importTarget=preferNew?NEW_DECK:deckName(deckFilter)?deckFilter:deckName('mine')?'mine':db.decks[0]?.id||NEW_DECK;
  importRevision++;route('import');
 }
@@ -346,6 +353,29 @@ function importRows(raw,choice,target){
   known.add(key);result.cards.push({word,meaning,stress,syn,example,cloze:autoCloze(example,word),memory:null});
  }
  return result;
+}
+function prepareWeekPack(raw){
+ const value=JSON.parse(raw.replace(/^\uFEFF/,''));
+ if(value?.format!=='lexi-week-pack-v1'||!Array.isArray(value.weeks)||!value.weeks.length||value.weeks.length>32)throw Error();
+ const next={...db,decks:[...db.decks],cards:[...db.cards]},names=new Set(),counts=[];
+ let added=0,skipped=0;
+ for(const entry of value.weeks){
+  if(typeof entry?.name!=='string'||typeof entry?.tsv!=='string'||entry.tsv.length>IMPORT_MAX||entry.tsv.includes('\u0000'))throw Error();
+  const name=entry.name.trim(),key=normalize(name);
+  if(!key||name.length>120||names.has(key))throw Error();names.add(key);
+  const number=weekNumber(name);
+  const sameWeek=number>0?db.decks.filter(d=>weekNumber(d.name)===number):[];
+  let deck=db.decks.find(d=>normalize(d.name)===key)||(sameWeek.length===1?sameWeek[0]:null);
+  if(deck&&counts.some(([, ,id])=>id===deck.id))throw Error();
+  const parse=importRows(entry.tsv,'tab',deck?.id??NEW_DECK);
+  if(parse.bad||(!parse.cards.length&&!parse.skip))throw Error();
+  if(!deck){deck={id:uid(),name};next.decks.push(deck);}
+  next.cards.push(...parse.cards.map(c=>({id:uid(),deck:deck.id,...c})));
+  counts.push([deck.name,parse.cards.length,deck.id]);
+  added+=parse.cards.length;skipped+=parse.skip;
+ }
+ if(!isBackup(next))throw Error();
+ return {base:db,next,counts,added,skipped};
 }
 function autoSeparator(line){
  let quote=false,first='';
@@ -467,8 +497,13 @@ document.addEventListener('click',ev=>{const nav=ev.target.closest('[data-nav]')
  if(action==='finddaily'){deckFilter='all';search=dailyWord().word;return route('decks')}
  if(action==='daily'){const into=db.decks.some(d=>d.id==='mine')?'mine':db.decks[0].id;const ok=addCard({...dailyWord(),deck:into});draw();if(ok)return toast('Добавлено в колоду');return;}
  if(action==='add'||action==='edit'){editId=action==='edit'?b.dataset.id:null;return route('editor')}
- if(action==='cancel')return route(screen==='import'?importReturn:'decks');
+ if(action==='cancel'){packDraft=null;return route(screen==='import'?importReturn:'decks');}
  if(action==='import'||action==='importnew')return startImport(action==='importnew'||b.dataset.new==='true');
+ if(action==='savepack'&&screen==='import'&&packDraft?.added){
+  if(packDraft.base!==db||!persist(packDraft.next,false,false))return toast('Импорт не сохранён. Колоды не изменились.');
+  const added=packDraft.added;db=packDraft.next;packDraft=null;deckFilter='all';search='';
+  route('home');return toast('Добавлено карточек: '+added);
+ }
  if(action==='pickimport')return $('#importFile')?.click();
  if(action==='adddeck')return route(action);
  if(action==='remove'){if(!confirm('Удалить эту карточку?'))return;db.cards=db.cards.filter(c=>c.id!==editId);const ok=persist();route('decks');if(ok)return toast('Карточка удалена');return;}
@@ -556,12 +591,14 @@ document.addEventListener('change',async ev=>{
  if(x.id==='importFile'&&x.files?.[0]){
   const revision=++importRevision;
   try{
-   const file=x.files[0];if(file.size>700000||!/\.(txt|tsv|csv)$/i.test(file.name))throw Error();
-   const raw=await file.text();if(raw.length>IMPORT_MAX||raw.includes('\u0000'))throw Error();
+   const file=x.files[0];if(file.size>1100000||!/\.(txt|tsv|csv|json)$/i.test(file.name))throw Error();
+   const raw=await file.text();
    if(revision!==importRevision||screen!=='import')return;
+   if(/\.json$/i.test(file.name)){packDraft=prepareWeekPack(raw);draw();return;}
+   if(raw.length>IMPORT_MAX||raw.includes('\u0000'))throw Error();
    const target=$('#importWords');if(!target)return;
    target.value=raw;updateImportPreview();target.focus();
-  }catch{if(revision===importRevision&&screen==='import')toast('Выбери текстовый файл .txt, .tsv или .csv до 160 000 знаков.');}finally{x.value='';}
+  }catch{if(revision===importRevision&&screen==='import')toast('Не удалось прочитать файл. Выбери .txt, .tsv, .csv или пакет недель LEXI (.json).');}finally{x.value='';}
  }
  if(x.id==='maxNew'||x.id==='retention'){
   const v=Number(x.value);if(x.id==='maxNew')db.maxNew=v;else db.retention=v;
